@@ -18,6 +18,7 @@ Strategy comes before any creative work. Every slogan, mailer and ad built in la
 
 | Folder / file | What it does |
 |---|---|
+| `inputs/ballot-measures.md` | Campaigns for or against an initiative or referendum: how they work, what the app does differently, Utah's signature rules and deadlines, and real examples |
 | `inputs/which-office.md` | What each office does — from town council to U.S. Senate — with real examples and sources, to help decide what to run for |
 | `inputs/intake-checklist.md` | Every input the kit needs, and exactly where to get each one |
 | `inputs/candidate-interview.md` | Structured interview: biography, record, motivation, three local issues |

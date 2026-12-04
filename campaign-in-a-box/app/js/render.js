@@ -209,6 +209,12 @@
       you_may_hear: "Tal vez escuche", answer: "La respuesta de {first}", vote_by: "Vote antes del {date}", return: "Devuelva su boleta", learn: "Más información" }
   };
 
+  // Ballot measures: no candidate, so these labels replace the ones that name a person.
+  const LABELS_M = {
+    en: { meet: "What it does", priorities: "Why vote {side}", photo: "PHOTO", note: "From your neighbors:", answer: "The facts", record: "The facts" },
+    es: { meet: "Lo que hace", priorities: "Por qué votar {side}", photo: "FOTO", note: "De sus vecinos:", answer: "Los hechos", record: "Los hechos" }
+  };
+
   /* ------------------------------------------------------------- context */
   // Everything a piece needs, built once per render from the saved answers.
   R.context = (st) => {
@@ -218,17 +224,23 @@
     const head = font(tp.head), sub = font(tp.sub), body = font(tp.body);
     const bodyB = font({ ...tp.body, weight: tp.body.family === "Source Serif 4" ? 600 : 700 });
     const cand = { ...cfg.candidate };
+    const isM = cfg.kind === "measure", MN = isM ? CIB.measure.names(cfg) : null;
+    if (isM) {
+      // The name lockup reads “VOTE YES ON” over the measure's short name; the title takes the office line.
+      Object.assign(cand, { first_name: MN.small, last_name: MN.short, office: MN.title, district: "", bio_short: cfg.measure.what || "", bio_points: cfg.measure.points || [] });
+    }
     if (!cand.first_name) cand.first_name = "Your";
     if (!cand.last_name) cand.last_name = "Name";
     cand.full_name = `${cand.first_name} ${cand.last_name}`;
     const base = cfg.web.base_url || "https://yourname.example";
     const dates = S.dates(cfg);
-    const disc = cfg.disclaimer.text || cfg.disclaimer.autoText || `Paid for by Friends of ${cand.full_name}`;
+    const disc = cfg.disclaimer.text || cfg.disclaimer.autoText || (isM ? "Paid for by [committee name]" : `Paid for by Friends of ${cand.full_name}`);
     const mb = cfg.message_box;
     const es = (cfg.language && cfg.language.es) || {};
     const ctx = { st, cfg, P, tp, head, sub, body, bodyB, cand, mb, dates, base, domain: U.domain(base), photo: st.photo,
-      hasWeb: !!cfg.web.base_url, spanish: cfg.language.secondary === "es" };
-    ctx.L = (lang, key, kw = {}) => LABELS[lang][key].replace("{first}", cand.first_name).replace("{time}", kw.time || "").replace("{date}", kw.date || "");
+      hasWeb: !!cfg.web.base_url, spanish: cfg.language.secondary === "es", measure: MN };
+    ctx.L = (lang, key, kw = {}) => ((isM && LABELS_M[lang][key]) || LABELS[lang][key]).replace("{first}", cand.first_name).replace("{side}", isM ? (lang === "es" ? (MN.side === "YES" ? "SÍ" : "NO") : MN.side) : "")
+      .replace("{time}", kw.time || "").replace("{date}", kw.date || "");
     const pick = (a, b) => (Array.isArray(a) ? (a.filter((x) => (x && typeof x === "object" ? x.title : x)).length ? a : b) : a || b);
     ctx.tr = (lang) => {
       const e = lang === "es" ? es : {};
@@ -261,7 +273,26 @@
   };
 
   // Default wording for each piece's fields, used when the candidate leaves a field blank.
-  R.defaults = (st, piece) => {
+  R.defaults = (st, piece) => (st.cfg.kind === "measure" ? measureDefaults(st, piece) : candidateDefaults(st, piece));
+  const measureDefaults = (st, piece) => {
+    const cfg = st.cfg, mb = cfg.message_box, sl = R.slogans(cfg), es = cfg.language.es || {}, MN = CIB.measure.names(cfg), isEs = piece.lang === "es";
+    const q2 = (mb.q2 || []).find((q) => q.text), why = (mb.q1 || []).filter(Boolean)[0] || cfg.measure.what || "";
+    const petition = CIB.measure.needsSignatures(cfg) && !CIB.measure.signatures(st).past;
+    switch (piece.type) {
+      case "yard_sign": return { slogan: isEs ? es.slogan || sl.primary : sl.primary };
+      case "door_hanger": return isEs ? { headline: es.slogan || sl.proof, qr_label: "Escanee para leerla", missed_you: "¡Perdón, no lo encontramos!" }
+        : { headline: sl.proof, qr_label: `Scan to read ${MN.short}`, missed_you: "Sorry we missed you!" };
+      case "palm_card": return isEs ? { slogan: es.slogan || sl.primary, qr_label: "Su información para votar" } : { slogan: sl.primary, qr_label: "Your voting info" };
+      case "mailer":
+        if (piece.id.includes("contrast")) return { front_kicker: "Your ballot is here", front_headline: sl.contrast || (q2 ? q2.text : ""), front_sub: "",
+          back_headline: "The facts", back_mode: "contrast", qr_label: "Read the facts" };
+        return { front_kicker: "On your ballot", front_headline: sl.primary, front_sub: why.replace(/\.?$/, "."), back_headline: `What ${MN.short} does`, back_mode: "bio_issues", qr_label: `Read ${MN.short}` };
+      case "flier": return petition ? { headline: sl.q1only, cta_title: `Sign the petition for ${MN.short}`, cta_text: "Registered voters can sign. Volunteers: one Saturday of collecting signatures makes a difference.", qr_label: "Where to sign" }
+        : { headline: sl.q1only, cta_title: `Help ${MN.side === "YES" ? "pass" : "defeat"} ${MN.short}`, cta_text: "Knock doors, make calls, or host a yard sign. One Saturday makes a difference.", qr_label: "Sign up to help" };
+      default: return {};
+    }
+  };
+  const candidateDefaults = (st, piece) => {
     const cfg = st.cfg, c = cfg.candidate, mb = cfg.message_box, sl = R.slogans(cfg), es = cfg.language.es || {};
     const first = c.first_name || "Your name", isEs = piece.lang === "es";
     const q2 = (mb.q2 || []).find((q) => q.text);
@@ -303,7 +334,7 @@
     const size = Math.max(7, Math.min(14, w / 14));
     d.text("art", x + w / 2, y + h / 2, ctx.L(lang, "photo"), ctx.sub, size, ctx.P.primary, "middle");
     d.text("proof-only", x + w / 2, y + h / 2 + size * 1.6, "Add a real photo (300 dpi at print size)", ctx.body, size * 0.6, ctx.P.ink, "middle");
-    d.warn("No candidate photo yet — the piece shows a placeholder box.");
+    d.warn(ctx.measure ? "No photo yet — the piece shows a placeholder box. A photo of the place or people this measure affects works well." : "No candidate photo yet — the piece shows a placeholder box.");
   }
 
   function nameLockup(d, ctx, x, y, width, o = {}) {
@@ -378,7 +409,8 @@
       d.text("text", w / 2, yb, last, ctx.head, ls, P.onPrimary, "middle");
       nameRows = [["First name", first, ctx.sub.cap(fs)], ["Last name", last, ctx.head.cap(ls)]];
     }
-    const office = ctx.tr(lang).office_line.toUpperCase();
+    // A measure's full title is too long for a sign: the band names the place instead.
+    const office = (ctx.measure ? ctx.cfg.candidate.jurisdiction || (lang === "es" ? "En su boleta" : "On your ballot") : ctx.tr(lang).office_line).toUpperCase();
     const os = ctx.sub.fit(office, (w - 2 * m) * 0.93, 112);
     const slogan = c.slogan || "";
     const ss = slogan ? ctx.sub.fit(slogan, w - 2 * m, 120) : 0;
@@ -396,9 +428,9 @@
     const words = U.words(full + " " + office);
     const leg = nameRows.concat([["Office line", office, ctx.sub.cap(os)], ["Slogan", slogan, slogan ? ctx.sub.cap(ss) : 0], ["Web address", ctx.domain, ctx.sub.cap(us)]])
       .filter((r) => r[1]).map(([label, txt, cap]) => ({ label, text: txt, inches: cap / PT, feet: (cap / PT) * FT_PER_INCH, seconds: ((cap / PT) * FT_PER_INCH) / MPH35_FT_S }));
-    if (words > 7) d.warn(`Your name and office are ${words} words. Aim for 7 or fewer so drivers can read it at 35 mph.`);
+    if (words > 7) d.warn(`${ctx.measure ? "The main words" : "Your name and office"} are ${words} words. Aim for 7 or fewer so drivers can read it at 35 mph.`);
     const nameCap = nameRows[nameRows.length - 1][2] / PT;
-    if (nameCap < 3.5) d.warn(`Your name is ${nameCap.toFixed(1)} inches tall. Try the Condensed type style to make it bigger.`);
+    if (nameCap < 3.5) d.warn(`${ctx.measure ? "The big words are" : "Your name is"} ${nameCap.toFixed(1)} inches tall. Try the Condensed type style to make it bigger.`);
     if (U.words(slogan) > 6) d.warn("The slogan is long for a yard sign. Six words or fewer reads best from a car.");
     return { front: d, legibility: leg, primaryWords: words };
   }

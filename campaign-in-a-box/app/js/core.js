@@ -340,8 +340,10 @@
     return out;
   };
   S.calendar = (cfg) => {
-    const D = S.dates(cfg);
-    return S.MILESTONES.filter((m) => D[m.key]).map((m) => ({ ...m, date: D[m.key] })).sort((a, b) => a.date.localeCompare(b.date));
+    const D = S.dates(cfg), isM = cfg.kind === "measure";
+    const out = S.MILESTONES.filter((m) => D[m.key] && !(isM && m.key === "filing_deadline")).map((m) => ({ ...m, date: D[m.key] }));
+    if (isM) out.push(...MS.milestones(cfg));
+    return out.sort((a, b) => a.date.localeCompare(b.date));
   };
   // Production: when each item must be in hand, and when to start (lead times from calendar-guide.md).
   S.PRODUCTION = [
@@ -400,6 +402,115 @@
       targetHouseholds, knocksPerDoor: targetHouseholds ? doors / targetHouseholds : null };
   };
 
+  /* --------------------------------------------------------- ballot measures */
+  // A campaign for or against an initiative or referendum: signatures first (for sponsors), then the vote.
+  const MS = (CIB.measure = {});
+  MS.TYPES = {
+    initiative: { label: "Initiative", plain: "a new law proposed by voters" },
+    referendum: { label: "Referendum", plain: "a vote on whether to keep a law the government passed" }
+  };
+  MS.LEVELS = { city: "City or town", county: "County", state: "Statewide" };
+  MS.side = (cfg) => (cfg.measure && cfg.measure.side === "no" ? "NO" : "YES");
+  MS.names = (cfg) => {
+    const m = cfg.measure || {}, side = MS.side(cfg), short = (m.short || "").trim() || "the measure";
+    return { side, short, small: `Vote ${side} on`, full: `Vote ${side} on ${short}`, title: m.title || `${MS.LEVELS[m.level] || ""} ${MS.TYPES[m.type] ? MS.TYPES[m.type].label.toLowerCase() : "measure"}`.trim() };
+  };
+
+  // Utah: signature rules, read 2026-11-25 (Utah Code 20A-7-501, -601; vote.utah.gov instructions; Ballotpedia).
+  MS.UT = {
+    checked: "2026-11-25",
+    cityClasses: [["1", "City of the first class (100,000+ people)"], ["2", "Second class (65,000–99,999)"], ["3", "Third class (30,000–64,999)"], ["4", "Fourth class (10,000–29,999)"], ["5", "Fifth class (1,000–9,999)"], ["town", "Town (under 1,000)"]],
+    countyClasses: [["1", "County of the first class"], ["2", "Second class"], ["3", "Third class"], ["4", "Fourth class"], ["5", "Fifth class"], ["6", "Sixth class"]],
+    pct: {
+      city: { "1": 7.5, "2": 8.25, "3": 10, "4": 11.5, "5": 25, town: 35 },
+      county: { "1": 7.75, "2": 8, "3": 9.5, "4": 11.5, "5": 25, "6": 35 },
+      cityLandUse: { "1": 15, "2": 16, "3": 27.5, "4": 29, "5": 35, town: 40 },
+      countyLandUse: { "1": 16, "2": 16, "3": 16, "4": 16, "5": 16, "6": 16 }
+    },
+    state: { pct: 8, needed2026: 140748, initiativeDistricts: 26, referendumDistricts: 15 },
+    sources: {
+      local: { title: "Utah Code 20A-7-501 (local initiatives)", url: "https://codes.findlaw.com/ut/title-20a-election-code/ut-code-sect-20a-7-501/" },
+      localRef: { title: "Local referendum signature requirements (vote.utah.gov)", url: "https://vote.utah.gov/wp-content/uploads/2019/05/Local-Referendum-Signature-Requirements.pdf" },
+      state: { title: "Signature requirements for ballot measures in Utah (Ballotpedia)", url: "https://ballotpedia.org/Signature_requirements_for_ballot_measures_in_Utah" },
+      stateSteps: { title: "Instructions for a statewide initiative (vote.utah.gov)", url: "https://vote.utah.gov/instructions-for-a-statewide-initiative/" },
+      localSteps: { title: "Instructions for a local initiative (vote.utah.gov)", url: "https://vote.utah.gov/instructions-for-a-local-initiative/" },
+      localRefSteps: { title: "Instructions for a local referendum (vote.utah.gov)", url: "https://vote.utah.gov/instructions-for-a-local-referendum" }
+    }
+  };
+  // The share of active voters needed, and where that rule comes from. Null when we don't know it.
+  MS.rule = (cfg) => {
+    const m = cfg.measure || {};
+    if (cfg.place.state !== "UT") return null;
+    const T = MS.UT;
+    if (m.level === "state") {
+      const ref = m.type === "referendum";
+      const yr = (cfg.election.election_day || "").slice(0, 4);
+      return { pct: T.state.pct, fixed: !yr || yr === "2026" ? T.state.needed2026 : null, spread: `in at least ${ref ? T.state.referendumDistricts : T.state.initiativeDistricts} of Utah's 29 state Senate districts`, source: T.sources.state, note: "8% of active voters. For the 2026 ballot that was 140,748; Utah recalculates on January 1, 2027 — type the new number when it's posted." };
+    }
+    const lvl = m.level === "county" ? "county" : "city";
+    const table = T.pct[lvl + (m.type === "referendum" && m.landUse ? "LandUse" : "")];
+    const pct = table[m.utClass];
+    if (pct == null) return { needClass: true, lvl };
+    const spread = ["1", "2", "3", "4"].includes(m.utClass) ? `in at least 75% of the ${lvl}'s voter participation areas` : "";
+    return { pct, spread, lvl, source: m.type === "referendum" ? T.sources.localRef : T.sources.local, note: "A share of active voters as of January 1. Your clerk has the exact count." };
+  };
+
+  // When signatures are due. Utah's rules are built in; anywhere else, the campaign types the date.
+  MS.deadline = (cfg) => {
+    const m = cfg.measure || {}, ed = cfg.election.election_day;
+    if (m.sig_deadline) return { date: m.sig_deadline, why: "The date you entered." };
+    if (cfg.place.state !== "UT") return { date: "", why: "Ask your election office and enter the date." };
+    const year = ed ? ed.slice(0, 4) : "";
+    const earliest = (a, b) => (!a ? b : !b ? a : a < b ? a : b);
+    if (m.type === "initiative") {
+      const cap = year ? `${year}-${m.level === "state" ? "02-15" : "04-15"}` : "";
+      const after = m.filed ? U.addDays(m.filed, 316) : "";
+      const d = earliest(after, cap);
+      return { date: d, why: `The earlier of 316 days after you file and ${m.level === "state" ? "February 15" : "April 15"} of the election year.${m.level === "state" ? " Each packet is also due 30 days after its first signature." : ""}` };
+    }
+    if (m.level === "state") return { date: m.session_end ? U.addDays(m.session_end, 40) : "", why: "40 days after the Legislature adjourns." };
+    if (m.petition_received) return { date: U.addDays(m.petition_received, 45), why: "45 days after the clerk gives you the petition." };
+    if (m.law_passed) return { date: U.addDays(m.law_passed, 77), why: "Estimate: apply within 7 days of the vote, up to about 25 days of review, then 45 days to collect. Enter the day the clerk gives you the petition for the real date.", estimate: true };
+    return { date: "", why: "Enter the day the council or commission passed the law." };
+  };
+
+  // Sponsors gather signatures; opponents (and measures already on the ballot) skip straight to the vote.
+  MS.needsSignatures = (cfg) => cfg.kind === "measure" && cfg.measure.side !== "no" && !cfg.measure.qualified;
+  MS.signatures = (st) => {
+    const cfg = st.cfg, m = cfg.measure, rule = MS.rule(cfg), dl = MS.deadline(cfg);
+    const typed = U.num(m.sig_needed), active = U.num(m.active_voters);
+    let needed = typed || null, how = typed ? "typed" : "";
+    if (!needed && rule && rule.fixed) { needed = rule.fixed; how = "state"; }
+    if (!needed && rule && rule.pct && active) { needed = Math.ceil(active * rule.pct / 100); how = "computed"; }
+    const cushion = Math.max(1, U.num(m.cushion) || 1.3);
+    const goal = needed ? Math.ceil(needed * cushion) : null;
+    const start = m.type === "referendum" ? (m.petition_received || m.law_passed || m.session_end || "") : (m.filed || "");
+    const today = U.today();
+    const from = start && start > today ? start : today;
+    const daysLeft = dl.date ? U.daysBetween(from, dl.date) : null;
+    const weeksLeft = daysLeft != null ? Math.max(1, Math.ceil(daysLeft / 7)) : null;
+    const collected = ((st.run && st.run.weeks) || []).reduce((a, w) => a + (U.num(w.signatures) || 0), 0);
+    const left = goal ? Math.max(0, goal - collected) : null;
+    const perHour = Math.max(1, U.num(m.per_hour) || 10);
+    return { needed, how, rule, goal, cushion, deadline: dl, start, daysLeft, weeksLeft, collected, left,
+      perWeek: left != null && weeksLeft ? Math.ceil(left / weeksLeft) : null, hours: left != null ? Math.ceil(left / perHour) : null, perHour,
+      past: dl.date ? dl.date < today : false };
+  };
+  // Dated steps for the calendar.
+  MS.milestones = (cfg) => {
+    const m = cfg.measure || {}, dl = MS.deadline(cfg), out = [], ut = cfg.place.state === "UT";
+    const add = (date, label, law, note) => { if (date) out.push({ key: "m_" + out.length, date, label, law: !!law, note: note || "" }); };
+    if (m.type === "initiative") add(m.filed, "Application filed");
+    else add(m.law_passed || m.session_end, m.level === "state" ? "Legislature adjourned" : "Law passed");
+    if (MS.needsSignatures(cfg)) add(dl.date, "Signatures due", true, dl.why);
+    if (ut && m.level === "state" && cfg.election.election_day) {
+      const y = cfg.election.election_day.slice(0, 4);
+      add(`${y}-07-10`, "Argument for the state voter guide due (500 words)", true, "Notice of intent is due before July 1.");
+    }
+    if (ut && m.level !== "state" && cfg.election.election_day) add(U.addDays(cfg.election.election_day, -45), "Rebuttal arguments due (250 words)", true);
+    return out;
+  };
+
   /* ------------------------------------------------------------ message checks */
   const M = (CIB.message = {});
   M.QUADS = {
@@ -449,6 +560,9 @@
     meta: { created: new Date().toISOString(), updated: null, example: false, seenWelcome: false, lastBackup: null, backedUpAt: [], nudgeSnoozed: 0 },
     cfg: {
       slug: "",
+      kind: "candidate",
+      measure: { type: "initiative", level: "city", short: "", title: "", what: "", points: ["", "", ""], side: "yes", committee: "", qualified: false,
+        utClass: "", landUse: false, active_voters: "", sig_needed: "", filed: "", law_passed: "", petition_received: "", session_end: "", sig_deadline: "", cushion: 1.3, per_hour: 10 },
       place: { state: "", county: "", town: "" },
       candidate: { first_name: "", last_name: "", full_name: "", initials: "", pronoun_subject: "they", pronoun_possessive: "their",
         office: "", district: "", jurisdiction: "", bio_short: "", bio_points: ["", "", ""] },
@@ -513,6 +627,53 @@
     return st;
   };
 
+  // A fictional ballot-measure campaign in the same fictional town, sharing Rivertown's precincts and dates.
+  ST.exampleMeasure = () => {
+    const st = ST.example();
+    st.meta.exampleKind = "measure";
+    const cfg = st.cfg;
+    cfg.kind = "measure";
+    cfg.candidate = { ...ST.blank().cfg.candidate, jurisdiction: cfg.candidate.jurisdiction || "Rivertown" };
+    cfg.place.state = "UT";
+    Object.assign(cfg.measure, {
+      type: "initiative", level: "city", side: "yes", short: "Prop 1", title: "Rivertown Mill Creek Greenway Initiative",
+      committee: "Yes on Prop 1 — Neighbors for Mill Creek",
+      what: "Turns the city-owned strip along Mill Creek into a public greenway with a walking path and flood basins, paid for from the existing parks fund. No new tax.",
+      points: ["Two miles of walking path from Elm Street to the river", "Flood basins that hold storm water before it reaches east-side homes", "Paid for from the parks fund the city already collects — no new tax"],
+      utClass: "4", active_voters: "12400", filed: U.addDays(cfg.election.election_day, -291), cushion: 1.3, per_hour: 10
+    });
+    cfg.disclaimer.text = "";
+    cfg.language.secondary = "";
+    cfg.pieces.forEach((p) => { p.content = {}; });
+    cfg.social.cards.forEach((c) => { if (c.kicker === "District 4") c.kicker = "Rivertown"; });
+    const mb = cfg.message_box;
+    mb.core_message = "Prop 1 turns the Mill Creek flood strip into a greenway that protects east-side homes — using money the city already has.";
+    mb.builder = {};
+    mb.q1 = ["Protects east-side homes from flooding", "Two miles of walking path for every neighborhood", "No new tax — uses the existing parks fund"];
+    mb.q2 = [{ text: "The city has left the Mill Creek flood strip unused for six years", source: "City council minutes, March 2021 to present (fictional)" },
+      { text: "East-side homes flooded twice in five years", source: "Rivertown public works storm reports (fictional)" }];
+    mb.q3_responses = [{ attack: "It will raise taxes", response: "It can't: the initiative pays only from the parks fund the city already collects." },
+      { attack: "The city should decide, not voters", response: "The council had six years. Voters are deciding because nothing happened." }];
+    mb.q4 = ["Keep the land open for future development", "Let the council plan it"];
+    mb.issues = [
+      { title: "Protect homes from flooding", short: "Flood basins hold storm water before it reaches east-side streets.", detail: "" },
+      { title: "A path for everyone", short: "Two miles of walking path linking Elm Street to the river.", detail: "" },
+      { title: "No new tax", short: "Paid for from the parks fund Rivertown already collects.", detail: "" }];
+    cfg.slogans = [
+      { text: "Yes on 1: Protect Our Homes", quadrants: ["Q1"], role: "primary" },
+      { text: "A Greenway, Not a Flood Zone", quadrants: ["Q1", "Q2"], role: "secondary" },
+      { text: "Six Years of Waiting Is Enough", quadrants: ["Q2"], role: "contrast" },
+      { text: "No New Tax. Just a Better Creek.", quadrants: ["Q1", "Q3"], role: "inoculation" },
+      { text: "Walk the Creek. Stay Dry.", quadrants: ["Q1"], role: "secondary" }];
+    cfg.web.base_url = "https://yeson1-rivertown.example";
+    // Signature weeks, then door-knocking weeks.
+    const s0 = cfg.measure.filed;
+    st.run.start = s0;
+    st.run.weeks = [[180, 0, 0, 0, 400, 12], [220, 0, 0, 0, 300, 15], [160, 0, 0, 0, 250, 9], [240, 0, 0, 0, 500, 14], [210, 0, 0, 0, 200, 11]]
+      .map(([signatures, doors, conversations, ids, dollars, list], i) => ({ week: U.addDays(s0, 7 * i), signatures, doors, conversations, ids, dollars, list, note: i === 2 ? "Snow on Saturday" : "" }));
+    return ST.normalize(st);
+  };
+
   // Fill derived fields (full name, initials, slug) so every piece reads the same values.
   ST.normalize = (st) => {
     const c = st.cfg.candidate;
@@ -520,7 +681,8 @@
     c.initials = ((c.first_name || "")[0] || "") + ((c.last_name || "")[0] || "");
     const pr = { he: "his", she: "her", they: "their" };
     c.pronoun_possessive = pr[c.pronoun_subject] || "their";
-    st.cfg.slug = U.slug([c.jurisdiction, c.district || c.last_name].filter(Boolean).join(" "));
+    const m = st.cfg.measure || {};
+    st.cfg.slug = st.cfg.kind === "measure" ? U.slug([c.jurisdiction, m.short || "measure"].filter(Boolean).join(" ")) : U.slug([c.jurisdiction, c.district || c.last_name].filter(Boolean).join(" "));
     const w = st.cfg.web;
     if (w.base_url && !/^https?:\/\//.test(w.base_url)) w.base_url = "https://" + w.base_url;
     w.base_url = (w.base_url || "").replace(/\/+$/, "");
@@ -528,7 +690,8 @@
       w.volunteer_url = w.base_url + "/volunteer/";
       w.donate_url = w.base_url + "/donate/";
     }
-    if (!st.cfg.disclaimer.text && c.full_name) st.cfg.disclaimer.autoText = `Paid for by Friends of ${c.full_name}`;
+    if (st.cfg.kind === "measure") st.cfg.disclaimer.autoText = m.committee ? `Paid for by ${m.committee}` : "";
+    else if (!st.cfg.disclaimer.text && c.full_name) st.cfg.disclaimer.autoText = `Paid for by Friends of ${c.full_name}`;
     return st;
   };
 

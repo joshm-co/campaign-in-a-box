@@ -29,5 +29,14 @@ Read **2026-11-08**. Used by the app's “Check the rules” screen (`app/js/law
 ## Voter lists
 - Statewide voter list: $1,050 from the Lieutenant Governor, no updates or refunds. County lists from the county clerk. Birth dates withheld (age range only); protected (“at-risk”) voters left out. “Who has voted” and “who was sent a ballot” reports: $35 per election. Ask what uses are allowed before uploading the list to an ad platform. — [vote.utah.gov](https://vote.utah.gov/obtain-voter-registration-or-election-data/)
 
+## Ballot measures (read 2026-11-25)
+- **Statewide initiative:** 8% of active voters in 26 of 29 Senate districts (2026 ballot: 140,748), due by the earlier of 316 days after filing or February 15; five sponsors, a fiscal estimate and seven public hearings first. — [vote.utah.gov](https://vote.utah.gov/instructions-for-a-statewide-initiative/), [Ballotpedia](https://ballotpedia.org/Signature_requirements_for_ballot_measures_in_Utah)
+- **Statewide referendum:** 8% in 15 of 29 districts within 40 days after the session. — [Ballotpedia](https://ballotpedia.org/Signature_requirements_for_ballot_measures_in_Utah)
+- **Local initiative:** 7.5%–35% of active voters by city or county class, in 75% of voter participation areas for first- to fourth-class places; due the earlier of 316 days after filing or April 15. — [Utah Code 20A-7-501](https://codes.findlaw.com/ut/title-20a-election-code/ut-code-sect-20a-7-501/), [vote.utah.gov](https://vote.utah.gov/instructions-for-a-local-initiative/)
+- **Local referendum:** apply within 7 days of the vote; 45 days to collect after the clerk provides the petition; land-use referendums need more (15%–40%). — [vote.utah.gov](https://vote.utah.gov/instructions-for-a-local-referendum), [signature table](https://vote.utah.gov/wp-content/uploads/2019/05/Local-Referendum-Signature-Requirements.pdf)
+- **Signatures and circulators:** handwritten, registered voters only; circulators 18+; paid circulators paid hourly; signers may request removal (statewide posting 45 days for packets received after December 1, 2025). — [vote.utah.gov](https://vote.utah.gov/instructions-for-a-statewide-initiative/)
+- **Committees:** a political issues committee registers within 7 days of raising or spending $750; no contribution limits. — [Ballotpedia](https://ballotpedia.org/Campaign_finance_requirements_for_Utah_ballot_measures)
+- **After passage:** whether the Legislature may change a voter-approved initiative is in court; voters rejected a 60% rule for tax-raising initiatives in 2026. — [KUER](https://www.kuer.org/politics-government/2026-11-03/election-2026-utah-results-amendment-b-fails-amendment-a)
+
 ## Not yet researched
 Residency requirements by office, ranked-choice voting in cities, AI-generated media disclosure, translated disclaimers, photos in public buildings. These show as questions for the election office.

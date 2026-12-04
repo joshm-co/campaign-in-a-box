@@ -21,6 +21,7 @@ The no-code version of the kit. A candidate opens a link, answers plain question
 
 | Screen | Same method as |
 |---|---|
+| **Ballot measures:** a campaign for or against an initiative or referendum — signature plan (Utah's rules built in: share of active voters by city or county class, spread, deadlines, a 30% cushion), YES/NO win number, “VOTE YES ON / PROP 1” materials, measure website and emails, signatures in weekly numbers, measure rules in Check the rules, and a “How ballot measures work” guide with real Utah examples | `inputs/ballot-measures.md`, `js/core.js` (`CIB.measure`) |
 | **What could you run for?** Every office from town council to U.S. Senate: the job, time, term, pay, what you can and can't change, real examples with sources (Utah first) and made-up first-term ideas. “Run for this office” fills in the office question | `inputs/which-office.md`, `js/offices.js` |
 | Questions, one per screen, each with “Where do I find this?” | `inputs/intake-checklist.md`, `inputs/candidate-interview.md` |
 | Where are you running? State, county, town — sets the city/county/state on materials and shows the county's election office, results pages and finance site | `js/places.js` (Utah's 29 counties so far, from vote.utah.gov) |
@@ -111,6 +112,7 @@ The repo includes `.github/workflows/pages.yml`, which publishes this folder. In
 - The app can't read a county results website directly (browsers block that). Candidates copy or paste the numbers, or import from OpenElections, and the app flags unofficial numbers until they're replaced.
 - OpenElections covers mostly even-year state and federal races; city and school races are often missing, so candidates pick the race most like theirs. Many files don't list registered voters by precinct — those elections are skipped for turnout until the candidate types the numbers in, and missing ballots-cast counts are estimated from the race with the most votes (marked in the precinct notes). Maryland, North Carolina and Virginia had no precinct files when the index was built.
 - Utah results: precinct names sometimes change between years (Cache County's 2025 "3SMI1:I" was "SMI01:I"); the app matches them by name and notes each match. Some elections list zero registered voters for a county (for example Cache County's 2024 general); those are skipped for turnout until typed in. Results marked unofficial on the state site may still change.
+- Ballot measures: Utah's signature rules are built in (read 2026-11-25); other states type the count and deadline. Statewide counts change every two years. The city or county class must be chosen by hand — your clerk knows it.
 - The office guide's real examples are mostly from Utah (checked 2026-11-25); duties and powers differ by state and city, so the guide marks those with ⚖️.
 - The rules checklist has answers for Utah only (read 2026-11-08); other states get the questions without answers. Laws change — the screen says to confirm every one.
 - Weekly goals for supporters and email signups are planning guesses (see `validation/README.md`); edit them under Goals.

@@ -103,12 +103,33 @@
     return need;
   };
   const planReady = () => { const r = result(); return !!(r.summary && st.cfg.message_box.core_message.trim()); };
-  const name = () => st.cfg.candidate.full_name || "";
-  const firstName = () => st.cfg.candidate.first_name || "you";
+  const isM = () => !!st && st.cfg.kind === "measure";
+  const MS = CIB.measure;
+  const MN = () => MS.names(st.cfg);
+  const name = () => (isM() ? MN().full : st.cfg.candidate.full_name || "");
+  const firstName = () => (isM() ? MN().short : st.cfg.candidate.first_name || "you");
+  // Words that change when the campaign is for a ballot measure instead of a person.
+  const V = () => isM()
+    ? { like: "your side on a measure like this", likeShort: "Your side", win: MN().side === "YES" ? "To pass it, you need about" : "To defeat it, you need about",
+      race: "Your measure", doors: "of your own", similar: "how your side did on similar measures", next: "what it does", sideLabel: "Side most like yours" }
+    : { like: "a candidate like you", likeShort: "Like you", win: "To win, you need about", race: "Your race", doors: "candidate", similar: "how a similar candidate did", next: "about you", sideLabel: "Candidate like you" };
+  const pieceLabel = (p) => R.pieceName(p).replace("Meet {first}", isM() ? "What it does" : "Meet {first}").replace("{first}", firstName());
+  // Level for the place question: from the office, or from the measure.
+  const lvlOf = () => (isM() ? ({ city: "town", county: "county", state: "state" })[st.cfg.measure.level] || "town" : PL.level(st.cfg.candidate.office));
+  const officeProxy = () => (isM() ? ({ city: "City Council", county: "County Commission", state: "State House" })[st.cfg.measure.level] : st.cfg.candidate.office);
+  // The message-box names follow the campaign kind.
+  const syncQuads = () => {
+    const m = isM(), side = m ? MN().side : "";
+    Object.assign(M.QUADS.Q1, m ? { name: `Why vote ${side}`, long: `Why voters should vote ${side}` } : { name: "Why you", long: "What you say about yourself" });
+    Object.assign(M.QUADS.Q2, m ? { name: "The contrast", long: side === "YES" ? "What happens if nothing changes" : "What it would really do" } : { name: "The contrast", long: "What you say about them" });
+    Object.assign(M.QUADS.Q3, m ? { name: "Their arguments", long: "What the other side will say — and your answer" } : { name: "Their attacks", long: "What they'll say about you — and your answer" });
+    Object.assign(M.QUADS.Q4, m ? { name: "Their case", long: "What the other side will say for itself" } : { name: "Their pitch", long: "What they'll say about themselves" });
+  };
   const TARGET_PLAIN = { "Persuade": "close races", "Turn Out": "friendly, low-turnout", "Base - Light Touch": "friendly, already vote", "Skip": "hard to win" };
 
   /* --------------------------------------------------------------- questions */
   const SECTIONS = { race: "Your race", numbers: "Your numbers", you: "About you", contact: "Contact & “Paid for by”" };
+  const secName = (k) => (isM() ? { race: "Your measure", you: "What it does" }[k] : "") || SECTIONS[k];
   const OFFICE_CHIPS = ["City Council", "School Board", "County Commission", "State House", "Mayor"];
   const DATE_ROWS = [
     ["filing_deadline", "Candidate filing deadline", true], ["persuasion_starts", "Start knocking doors", false], ["ballots_out", "Mail ballots go out", true],
@@ -123,6 +144,33 @@
       : `<p class="small" style="margin:12px 4px 0"><a href="#/offices">Not sure? See what each office does</a></p>`;
   };
   const QUESTIONS = [
+    { id: "kind", section: "race", title: "What's your campaign for?", sub: "Pick one. You can switch later; your answers are kept.",
+      body: () => `<div class="card flush" role="radiogroup" aria-label="Kind of campaign">
+        ${choice("kind", "candidate", st.cfg.kind, "Me — I'm running for office", "City council, school board, county, state or federal office.", "kind")}
+        ${choice("kind", "measure", st.cfg.kind, "A ballot measure", "An initiative (a new law voters propose) or a referendum (a vote on a law the government passed) — for or against.", "kind")}</div>
+        <p class="small" style="margin:14px 4px 0"><a href="#/measures">How ballot measures work</a> · <a href="#/offices">What each office does</a></p>`,
+      help: ["Initiative or referendum?", "<p>An <b>initiative</b> is a new law that voters propose by gathering signatures. A <b>referendum</b> asks voters whether to keep a law the city, county or state already passed. Either way you can campaign for YES or for NO.</p><p>Measures the government puts on the ballot itself (bonds, charter changes) work the same as a NO or YES campaign without the signature step.</p>"] },
+    { id: "measure", section: "race", title: "Tell us about the measure", sub: "Use the words on the petition or ballot. You can change them later.",
+      body: () => {
+        const m = st.cfg.measure;
+        const chipset = (key, opts, label) => `<p class="lbl" id="${key}-l">${label}</p><div class="chips" role="group" aria-labelledby="${key}-l">${opts.map(([v, l]) => `<button type="button" class="chip" aria-pressed="${String(m[key]) === v}" data-act="m-set" data-arg="${key}|${v}">${l}</button>`).join("")}</div>`;
+        return `${chipset("type", [["initiative", "Initiative"], ["referendum", "Referendum"]], "Kind")}
+          ${chipset("level", [["city", "City or town"], ["county", "County"], ["state", "Statewide"]], "Where it's on the ballot")}
+          ${chipset("side", [["yes", "For it (vote YES)"], ["no", "Against it (vote NO)"]], "Your side")}
+          ${field({ bind: "cfg.measure.short", label: "Short name for signs", ph: "Prop 1", hint: "What fits on a yard sign: the proposition number once you have it, or a two- or three-word name." })}
+          ${field({ bind: "cfg.measure.title", label: "Full title", ph: "Rivertown Mill Creek Greenway Initiative" })}
+          ${field({ bind: "cfg.measure.committee", label: "Your committee's name", ph: "Yes on Prop 1 — Neighbors for Mill Creek", hint: "Goes in the “Paid for by” line. ⚖️ Most states require registering a committee once you raise or spend money." })}
+          ${m.side !== "no" ? `<div class="card flush" style="margin-top:12px"><label class="toggle"><input type="checkbox" data-bind="cfg.measure.qualified" ${m.qualified ? "checked" : ""}><span class="grow"><b>It's already on the ballot</b><br><span class="small muted">Skip the signature plan.</span></span></label></div>` : ""}`;
+      },
+      help: ["Where do I find this?", "<p>Your city recorder, county clerk or the state election office has the official title and, later, the proposition number. Until there's a number, use a short name people will remember.</p>"] },
+    { id: "msigs", section: "race", title: "Signatures", sub: () => MS.needsSignatures(st.cfg) ? "How many you need, by when, and how fast you'll have to collect them." : "You're not gathering signatures, so there's nothing to plan here.",
+      body: () => sigBody(),
+      live: { sigsum: () => sigSummary() },
+      help: () => ["Where do I find this?", st.cfg.place.state === "UT" ? `<p>Utah's rules are built in. Your clerk (city or county) or the Lieutenant Governor's office has the active-voter count and, for statewide measures, the count for each Senate district. See <a href="${MS.UT.sources.state.url}" target="_blank" rel="noopener noreferrer">signature requirements</a> and the <a href="${(st.cfg.measure.level === "state" ? MS.UT.sources.stateSteps : st.cfg.measure.type === "referendum" ? MS.UT.sources.localRefSteps : MS.UT.sources.localSteps).url}" target="_blank" rel="noopener noreferrer">official steps</a>.</p>` : "<p>Ask your election office: how many valid signatures, whether they must come from different parts of the district, and the deadline. Then type them here.</p>"] },
+    { id: "mwhat", section: "you", title: "What does it do?", sub: "Plain words a neighbor would use. These go on your mailer, website and emails.",
+      body: () => `${field({ bind: "cfg.measure.what", label: "One or two sentences", rows: 3, ph: "Turns the city-owned strip along Mill Creek into a public greenway with flood basins, paid for from the existing parks fund." })}
+        <p class="lbl">Three facts about what it does</p>${[0, 1, 2].map((i) => field({ bind: `cfg.measure.points.${i}`, id: `mp${i}`, sm: true, ph: ["What changes", "Who it helps, and where", "What it costs, and who pays"][i] })).join('<div style="height:8px"></div>')}`,
+      help: ["Keep it accurate", "<p>Describe what the measure actually says — opponents and reporters will check. Quote the text when you can, and say who pays for it.</p>"] },
     { id: "name", section: "race", title: "What's your name, as it'll appear on the ballot?", sub: "We'll put it on your sign, mailers and website.",
       body: () => `${field({ bind: "cfg.candidate.first_name", label: "First name", ac: "given-name" })}${field({ bind: "cfg.candidate.last_name", label: "Last name", ac: "family-name" })}
         <p class="lbl" id="pron-l">How should emails refer to you?</p>
@@ -134,9 +182,9 @@
         ${field({ bind: "cfg.candidate.district", label: "District or seat", opt: "if any", ph: "District 4" })}
         <div data-live="officeguide">${officeGuide()}</div>`,
       help: ["Where do I find this?", "<p>Your county or state election office lists every office on the next ballot. They answer candidate questions for free.</p>"], live: { officeguide: () => officeGuide() } },
-    { id: "where", section: "race", title: "Where are you running?", sub: () => ({ town: "For a city race, we need the town and its county.", county: "For a county or school race, we need the county.", state: "For a state race, the state is enough — add your county to find local results." })[PL.level(st.cfg.candidate.office)],
+    { id: "where", section: "race", title: () => (isM() ? "Where is it on the ballot?" : "Where are you running?"), sub: () => ({ town: "For a city race, we need the town and its county.", county: "For a county or school race, we need the county.", state: "For a state race, the state is enough — add your county to find local results." })[lvlOf()],
       body: () => {
-        const pl = st.cfg.place, lvl = PL.level(st.cfg.candidate.office), dir = PL.dir(pl.state), counties = PL.counties(pl.state);
+        const pl = st.cfg.place, lvl = lvlOf(), dir = PL.dir(pl.state), counties = PL.counties(pl.state);
         return `<label class="lbl" for="pl-state">State</label><select class="field" id="pl-state" data-act="pl-state"><option value="">Choose your state</option>${PL.STATES.map(([c, n]) => `<option value="${c}"${pl.state === c ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
           ${counties.length ? `<label class="lbl" for="pl-county">County${lvl === "state" ? ' <span class="opt">(optional)</span>' : ""}</label><select class="field" id="pl-county" data-act="pl-county"><option value="">Choose your county</option>${counties.map((c) => `<option${pl.county === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>`
             : field({ bind: "cfg.place.county", label: "County", opt: lvl === "state" ? "optional" : "", ph: "Cache", hint: "Just the name, without “County”." })}
@@ -145,8 +193,10 @@
       },
       live: { placeinfo: () => placeCard(true) },
       help: ["Why we ask", "<p>Your place decides which election office you call, where past results live, and what the ballot calls your race. It also fills in the city, county or state that appears on your sign and website.</p><p>The app keeps this on your device. The directory of election offices is built into the app, so looking it up sends nothing anywhere.</p>"] },
-    { id: "eday", section: "race", title: "When is the election, and how is it won?", sub: "Everything else — mail, signs, emails — is timed backward from this date.",
-      body: () => `${field({ bind: "cfg.election.election_day", label: "Election Day", kind: "date", type: "date" })}
+    { id: "eday", section: "race", title: () => (isM() ? "When is the election?" : "When is the election, and how is it won?"), sub: "Everything else — mail, signs, emails — is timed backward from this date.",
+      body: () => isM() ? `${field({ bind: "cfg.election.election_day", label: "Election Day", kind: "date", type: "date" })}
+        ${note("info", "A measure passes with more than half of the votes cast on it. ⚖️ Some states require more for certain measures — ask your election office.")}`
+        : `${field({ bind: "cfg.election.election_day", label: "Election Day", kind: "date", type: "date" })}
         <p class="lbl">How is this race won? <span class="law">⚖️ set by law</span></p>
         <div class="card flush" role="radiogroup" aria-label="How the race is won">${Object.entries(S.RACE_TYPES).map(([k, v]) => choice("race", k, st.strategy.raceType, v.label, "", "raceType")).join("")}</div>
         <div data-live="racenote"></div>`,
@@ -157,7 +207,7 @@
       help: ["Where do I find this?", "<p>Your election office's calendar has the date. Ask them how the race is decided: most votes, a majority with a runoff, ranked choice, or several seats. It changes your win number.</p>"] },
     { id: "dates", section: "race", title: "Key voting dates", sub: "We've filled in typical dates. Replace each one with your real date — they're set by state law and print on your materials.",
       body: () => (st.cfg.election.election_day ? "" : note("warn", "Add Election Day first, on the previous screen.")) +
-        `<div class="card">${DATE_ROWS.map(([k, l, law]) => field({ bind: `cfg.election.offsets.${k}`, kind: `off:${k}`, label: l, law, sm: true })).join("")}
+        `<div class="card">${DATE_ROWS.filter(([k]) => !(isM() && k === "filing_deadline")).map(([k, l, law]) => field({ bind: `cfg.election.offsets.${k}`, kind: `off:${k}`, label: l, law, sm: true })).join("")}
         ${field({ bind: "cfg.election.polls_close", label: "Polls close at", ph: "8:00 p.m.", sm: true })}</div>`,
       help: ["What to ask your election office", "<p>Call and ask:</p><p>• When do mail ballots go out, and who gets one automatically?<br>• What's the last day to register? Is there same-day registration?<br>• When does early in-person voting start, if there is any?<br>• When is the last campaign finance report due before the election?<br>• When may yard signs go up, and when must they come down?<br>• What time do polls close?</p>"] },
     { id: "officeinfo", section: "race", title: "Your election office", sub: "This goes on your “How to vote” page and palm cards, so voters can check the rules themselves.",
@@ -165,7 +215,7 @@
         ${field({ bind: "cfg.election.election_office_phone", label: "Phone", type: "tel", ac: "off" })}
         ${field({ bind: "cfg.election.voter_info_url", label: "Voter information website", type: "url", ph: "https://vote.example.gov" })}`,
       help: ["Where do I find this?", "<p>Search for your county name plus “elections office”. Use the official government site (usually ending in .gov or your state's domain), not a third-party site.</p>"] },
-    { id: "source", section: "numbers", title: "Do you have past election results by precinct?", sub: "Precinct results show where a candidate like you does well, and where races are close.",
+    { id: "source", section: "numbers", title: "Do you have past election results by precinct?", sub: () => `Precinct results show where ${V().like} does well, and where races are close.`,
       body: () => `<div class="card flush" role="radiogroup" aria-label="Where your numbers come from">
         ${choice("src", "unofficial", st.strategy.dataMode === "precincts" && st.strategy.precinctSource === "unofficial" ? "unofficial" : "", "I'll copy them from the county's results website", "Many counties post unofficial results by precinct (Utah County does, for example). Good enough to start — swap in the official numbers later.", "source")}
         ${choice("src", "official", st.strategy.dataMode === "precincts" && st.strategy.precinctSource === "official" ? "official" : "", "I have the official numbers from the county", "The certified results, or a spreadsheet the county sent you.", "source")}
@@ -174,12 +224,12 @@
         ${choice("src", "quick", st.strategy.dataMode === "quick" ? "quick" : "", "Not yet — start with a district estimate", "You'll get a win number now. Add precincts later to see where to knock.", "source")}
         ${st.meta.example ? choice("src", "example", st.strategy.precinctSource === "example" ? "example" : "", "Use the fictional Rivertown numbers", "Only for trying the app.", "source") : ""}
       </div>${st.cfg.place.state ? `<p class="section-label">Where to look</p>${placeCard(false)}` : ""}`,
-      help: ["Where do I find precinct results?", "<p>Search for your county's election results page and pick the last 3–4 elections like yours (same office or same kind of election — for a city council race, past city elections).</p><p>For each precinct you need: registered voters, ballots cast, total votes in the race, and votes for the candidate most like you (same side of the main local issue, or the same party in a partisan race).</p><p>Unofficial results come out on election night and can change slightly. Official (certified) numbers come a few weeks later — ask the county clerk to email them.</p>"] },
+      help: () => ["Where do I find precinct results?", isM() ? "<p>Search for your county's election results page and pick the last 3–4 measures most like yours — a similar question (parks, taxes, growth), or any local measure if there's nothing closer.</p><p>For each precinct you need: registered voters, ballots cast, total votes on the measure, and votes for the side most like yours (YES on a similar YES, for example).</p><p>Unofficial results come out on election night and can change slightly. Official (certified) numbers come a few weeks later — ask the county clerk to email them.</p>" : "<p>Search for your county's election results page and pick the last 3–4 elections like yours (same office or same kind of election — for a city council race, past city elections).</p><p>For each precinct you need: registered voters, ballots cast, total votes in the race, and votes for the candidate most like you (same side of the main local issue, or the same party in a partisan race).</p><p>Unofficial results come out on election night and can change slightly. Official (certified) numbers come a few weeks later — ask the county clerk to email them.</p>"] },
     { id: "precincts", section: "numbers", title: () => st.strategy.dataMode === "quick" ? "A quick district estimate" : "Past results by precinct",
       sub: () => st.strategy.dataMode === "quick" ? "Four numbers from your election office or past results." : "One row per precinct. Paste from a spreadsheet, or type them in.",
       body: () => st.strategy.dataMode === "quick" ? quickBody() : precinctBody(),
       live: { pstatus: () => precinctStatus(), plabels: () => "" },
-      help: ["What do these numbers mean?", "<p><b>Registered now</b> — voters in the precinct today.</p><p>For each past election: <b>registered</b> and <b>ballots cast</b> (everyone who voted), <b>total votes in the race</b> (some people skip down-ballot races), and <b>votes for a candidate like you</b>.</p><p>“A candidate like you” is a judgment call: in a nonpartisan race, pick the past candidate closest to you on the big local issue. Write down why you picked them.</p>"] },
+      help: () => ["What do these numbers mean?", `<p><b>Registered now</b> — voters in the precinct today.</p><p>For each past election: <b>registered</b> and <b>ballots cast</b> (everyone who voted), <b>total votes in the race</b> (some people skip down-ballot races), and <b>votes for ${V().like}</b>.</p><p>${isM() ? "“Your side on a similar measure” is a judgment call: pick the past measure closest to yours and the side that matches. Write down why you picked it." : "“A candidate like you” is a judgment call: in a nonpartisan race, pick the past candidate closest to you on the big local issue. Write down why you picked them."}</p>`] },
     { id: "budget", section: "numbers", title: "Money and people", sub: "Rough numbers are fine. Plan to the amount you'll likely raise.",
       body: () => `<div class="two">${field({ bind: "strategy.budget.likely", label: "Likely budget", im: "numeric", ph: "$18,000" })}${field({ bind: "strategy.field.volunteers", label: "Reliable volunteers", im: "numeric", kind: "int" })}</div>
         <div class="two">${field({ bind: "strategy.budget.low", label: "If it's tight", opt: "optional", im: "numeric", sm: true })}${field({ bind: "strategy.budget.high", label: "If it goes well", opt: "optional", im: "numeric", sm: true })}</div>
@@ -204,10 +254,10 @@
       body: () => `${field({ bind: "cfg.candidate.bio_short", label: "One or two sentences", rows: 3, ph: "Civil engineer. 15 years in District 4. Led the push that got the Mill Creek culvert cleared." })}
         <p class="lbl">Three proof points</p>${[0, 1, 2].map((i) => field({ bind: `cfg.candidate.bio_points.${i}`, id: `bp${i}`, sm: true, ph: ["What you do and for how long", "Something you got done here", "Family, neighborhood, how long you've lived here"][i] })).join('<div style="height:8px"></div>')}`,
       help: ["Not sure what to say?", "<p>Have a friend ask you these out loud and write down your words:</p><p>• What do you do for work? What did you do before that?<br>• Name one problem you've helped solve here. What happened, step by step?<br>• Finish this sentence in under 20 words: “I'm running because…”<br>• What do people who know you well say you're good at?</p><p>The phrases you use naturally are usually your best ones. The full interview is in the kit's <i>inputs/candidate-interview.md</i>.</p>"] },
-    { id: "issues", section: "you", title: "Your three local issues", sub: "Specific, local, and within the power of this office.",
+    { id: "issues", section: "you", title: () => (isM() ? `Three reasons to vote ${MN().side}` : "Your three local issues"), sub: () => (isM() ? "Specific, local, and true to what the measure actually does." : "Specific, local, and within the power of this office."),
       body: () => [0, 1, 2].map((i) => `<div class="card"><h2>Issue ${i + 1}</h2>${field({ bind: `cfg.message_box.issues.${i}.title`, label: "In a few words", sm: true, ph: ["Fix east-side flooding", "Faster permits for small businesses", "A safe walk to school"][i] })}${field({ bind: `cfg.message_box.issues.${i}.short`, label: "What you'll do, in one sentence", sm: true, rows: 2 })}${field({ bind: `cfg.message_box.issues.${i}.detail`, label: "More detail for your website", opt: "optional", rows: 3, sm: true })}</div>`).join(""),
       help: ["How to pick", "<p>For each issue: what's the problem in a neighbor's words, who it affects and where, what you'd actually do, and how you'd know it worked.</p><p><b>Check:</b> can this office actually fix it? A school board can't change state tax law. Voters notice.</p>"] },
-    { id: "photo", section: "you", title: "Add a photo of yourself", sub: "A real, recent, well-lit photo. It stays on this device until you download your files.",
+    { id: "photo", section: "you", title: () => (isM() ? "Add a photo (optional)" : "Add a photo of yourself"), sub: () => (isM() ? "The place or people this measure affects — the creek, the park, the street. It stays on this device until you download your files." : "A real, recent, well-lit photo. It stays on this device until you download your files."),
       body: () => `<div class="card center">${st.photo ? `<img src="${st.photo}" alt="Your photo" style="max-width:100%;max-height:340px;border-radius:12px">` : `<p class="muted">No photo yet. Your materials show a placeholder box until you add one.</p>`}
         <div class="row" style="justify-content:center;margin-top:12px;flex-wrap:wrap"><label class="btn secondary small" for="photo-in">${st.photo ? "Choose a different photo" : "Choose a photo"}</label>
         <input id="photo-in" type="file" accept="image/*" class="sr" data-act="photo">${st.photo ? '<button type="button" class="btn danger small" data-act="photo-remove">Remove</button>' : ""}</div></div>`,
@@ -232,7 +282,7 @@
         return st.cfg.web.email ? note("ok", `Sign-ups will email <b>${esc(st.cfg.web.email)}</b>.`) : note("warn", "Add your campaign email on the previous screen.");
       } } },
     { id: "disclaimer", section: "contact", title: "Your “Paid for by” line", sub: "Most states require it on signs, mail, ads, emails and your website. The exact wording is set by law.",
-      body: () => `${field({ bind: "cfg.disclaimer.text", label: "Paid for by", ph: st.cfg.disclaimer.autoText || "Paid for by Friends of Your Name", law: true, rows: 2 })}
+      body: () => `${field({ bind: "cfg.disclaimer.text", label: "Paid for by", ph: st.cfg.disclaimer.autoText || (isM() ? "Paid for by Yes on Prop 1" : "Paid for by Friends of Your Name"), law: true, rows: 2 })}
         ${st.cfg.language.secondary === "es" ? field({ bind: "cfg.disclaimer.text_es", label: "In Spanish", opt: "if your state requires it", rows: 2, ph: (st.cfg.disclaimer.text || st.cfg.disclaimer.autoText || "").replace(/^Paid for by/, "Pagado por") }) : ""}
         ${field({ bind: "cfg.disclaimer.address_line", label: "Address on the disclaimer", ph: "PO Box 404, Rivertown, ST 00000" })}
         ${note("warn", "Call your election office or state campaign finance agency to confirm the exact wording, any required treasurer name or address, the minimum type size, and whether it needs a box. Then tick it off in “Before you print”.")}`,
@@ -273,22 +323,24 @@
   };
 
   const QI = Object.fromEntries(QUESTIONS.map((q, i) => [q.id, i]));
-  const FLOW = ["q/name", "q/office", "q/where", "q/eday", "q/dates", "q/officeinfo", "q/source", "q/precincts", "q/budget", "q/language", "plan", "q/bio", "q/issues", "q/photo", "message", "slogans", "q/web", "q/signup", "q/disclaimer", "materials"];
-  const nextOf = (here) => { const i = FLOW.indexOf(here); return i >= 0 && i < FLOW.length - 1 ? FLOW[i + 1] : "home"; };
-  const prevOf = (here) => { const i = FLOW.indexOf(here); return i > 0 ? FLOW[i - 1] : ""; };
+  const FLOW_C = ["q/kind", "q/name", "q/office", "q/where", "q/eday", "q/dates", "q/officeinfo", "q/source", "q/precincts", "q/budget", "q/language", "plan", "q/bio", "q/issues", "q/photo", "message", "slogans", "q/web", "q/signup", "q/disclaimer", "materials"];
+  const FLOW_M = ["q/kind", "q/measure", "q/where", "q/eday", "q/msigs", "q/dates", "q/officeinfo", "q/source", "q/precincts", "q/budget", "q/language", "plan", "q/mwhat", "q/issues", "q/photo", "message", "slogans", "q/web", "q/signup", "q/disclaimer", "materials"];
+  const flow = () => (isM() ? FLOW_M : FLOW_C);
+  const nextOf = (here) => { const F = flow(), i = F.indexOf(here); return i >= 0 && i < F.length - 1 ? F[i + 1] : "home"; };
+  const prevOf = (here) => { const F = flow(), i = F.indexOf(here); return i > 0 ? F[i - 1] : ""; };
 
   /* ------------------------------------------------------------ precincts */
   const quickBody = () => `<div class="card">${field({ bind: "strategy.quick.registered", label: "Registered voters in the district", im: "numeric", sm: true })}
     ${field({ bind: "strategy.quick.turnout", label: "Typical turnout in elections like this (%)", im: "decimal", sm: true, ph: "30" })}
     ${field({ bind: "strategy.quick.rolloff", label: "Voters who mark this race (%)", im: "decimal", sm: true, hint: "Some voters skip races at the bottom of the ballot. 90% is a common guess." })}
-    ${field({ bind: "strategy.quick.baseline", label: "Share a candidate like you usually gets (%)", opt: "optional", im: "decimal", sm: true })}</div>
+    ${field({ bind: "strategy.quick.baseline", label: `Share ${V().like} usually gets (%)`, opt: "optional", im: "decimal", sm: true })}</div>
     <div data-live="pstatus"></div>`;
 
   const nEl = () => Math.max(1, Math.min(4, st.strategy.electionLabels.length || 3));
   const precinctBody = () => {
     const n = nEl(), P = st.strategy.precincts;
     const head1 = `<tr><th rowspan="2">Precinct</th><th rowspan="2">Registered now</th>${Array.from({ length: n }, (_, j) => `<th colspan="4" class="eh"><input class="sm" style="width:150px" aria-label="Name of past election ${j + 1}" placeholder="Past election ${j + 1}" data-bind="strategy.electionLabels.${j}" value="${esc(st.strategy.electionLabels[j] || "")}"></th>`).join("")}<th rowspan="2">Notes</th><th rowspan="2"><span class="sr">Remove</span></th></tr>`;
-    const head2 = `<tr>${Array.from({ length: n }, () => `<th class="el">Registered</th><th>Ballots</th><th>Like you</th><th>Race total</th>`).join("")}</tr>`;
+    const head2 = `<tr>${Array.from({ length: n }, () => `<th class="el">Registered</th><th>Ballots</th><th>${V().likeShort}</th><th>Race total</th>`).join("")}</tr>`;
     const rows = P.map((p, i) => `<tr><td><input class="name" aria-label="Precinct name, row ${i + 1}" data-bind="strategy.precincts.${i}.precinct" value="${esc(p.precinct)}"></td>
       <td><input inputmode="numeric" aria-label="Registered now, precinct ${esc(p.precinct || i + 1)}" data-bind="strategy.precincts.${i}.registered_now" value="${esc(p.registered_now)}"></td>
       ${Array.from({ length: n }, (_, j) => ["registered", "ballots_cast", "baseline_votes", "race_total_votes"].map((k, kk) => `<td${kk === 0 ? ' class="el"' : ""}><input inputmode="numeric" aria-label="${["Registered", "Ballots cast", "Votes for a candidate like you", "Total votes in race"][kk]}, ${esc(st.strategy.electionLabels[j] || "past election " + (j + 1))}, precinct ${esc(p.precinct || i + 1)}" data-bind="strategy.precincts.${i}.elections.${j}.${k}" value="${esc(((p.elections || [])[j] || {})[k] || "")}"></td>`).join("")).join("")}
@@ -353,14 +405,14 @@
     html: `<div class="welcome">
       <div class="applogo">${I.house({ s: 38, w: 2 })}</div>
       <h1 class="big">Let's build your campaign.</h1>
-      <p class="lede" style="font-size:17px">Answer a few questions in plain English. We'll turn them into a plan and everything you need to print, post and send.</p>
+      <p class="lede" style="font-size:17px">Running for office, or for or against a ballot measure? Answer a few questions in plain English. We'll turn them into a plan and everything you need to print, post and send.</p>
       <div class="feature"><span class="ic" style="background:var(--blue-soft)">${I.target({ c: "var(--blue)" })}</span><div><b>Your plan</b><span>How many votes you need, and which neighborhoods to focus on.</span></div></div>
       <div class="feature"><span class="ic" style="background:var(--amber-soft)">${I.chat({ c: "var(--amber)" })}</span><div><b>Your message</b><span>One sentence that says why you're running.</span></div></div>
       <div class="feature"><span class="ic" style="background:var(--green-soft)">${I.screen({ c: "var(--green)" })}</span><div><b>Your materials</b><span>Yard signs, mailers, a website and emails — ready for the printer.</span></div></div>
       <p class="privacy">${I.lock()} Saved only on this device. Nothing you type leaves it. Free and open source.</p>
       ${riskNote()}
     </div>`,
-    actions: `<a class="btn" href="#/q/name" data-act="start">Get started</a><button type="button" class="btn quiet" data-act="example">See an example campaign</button><a class="btn quiet" href="#/offices">Not sure what to run for?</a>
+    actions: `<a class="btn" href="#/q/kind" data-act="start">Get started</a><button type="button" class="btn quiet" data-act="example">See an example campaign</button><a class="btn quiet" href="#/offices">Not sure what to run for?</a>
       <label class="btn quiet" for="restore-w">Open a backup file</label><input type="file" id="restore-w" class="sr" accept=".json,application/json" data-act="restore">`
   });
 
@@ -409,13 +461,15 @@
     const card = (href, icon, bg, title, sub, status) => `<a class="item" href="#/${href}"><span class="ic" style="flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${bg}">${icon}</span><span class="grow"><b>${title}</b><br><span class="small muted">${sub}</span></span>${status}${I.chev()}</a>`;
     return {
       title: "Your campaign",
-      html: `${riskNote()}${backupNudge()}${st.meta.example ? note("info", `You're looking at a <b>fictional example</b> (Chris Porter, Rivertown). Change anything to see how it works. <button type="button" class="linkbtn" data-act="new">Start your own campaign</button>`) : ""}
-        <h1>${esc(c.full_name || "Your campaign")}</h1>
-        <p class="lede">${esc([c.office, c.district].filter(Boolean).join(" · ") || "Let's get the basics in.")}${st.cfg.election.election_day ? ` · Election Day ${U.fmtDate(st.cfg.election.election_day, "en", "long")}` : ""}</p>
+      html: `${riskNote()}${backupNudge()}${st.meta.example ? note("info", `You're looking at a <b>fictional example</b> (${isM() ? "a Rivertown ballot measure" : "Chris Porter, Rivertown"}). Change anything to see how it works. <button type="button" class="linkbtn" data-act="new">Start your own campaign</button>`) : ""}
+        <h1>${esc(isM() ? MN().full : c.full_name || "Your campaign")}</h1>
+        <p class="lede">${esc(isM() ? MN().title : [c.office, c.district].filter(Boolean).join(" · ") || "Let's get the basics in.")}${st.cfg.election.election_day ? ` · Election Day ${U.fmtDate(st.cfg.election.election_day, "en", "long")}` : ""}</p>
         <div class="card flush list">
-          ${card("q/name", I.house({ c: "var(--ink)" }), "var(--chip)", "Your race", "Name, office, dates, election office", st.cfg.election.election_day && c.office ? I.done() : I.todo())}
+          ${isM() ? card("q/measure", I.house({ c: "var(--ink)" }), "var(--chip)", "Your measure", "Name, side, dates, election office", st.cfg.election.election_day && st.cfg.measure.short ? I.done() : I.todo())
+            : card("q/name", I.house({ c: "var(--ink)" }), "var(--chip)", "Your race", "Name, office, dates, election office", st.cfg.election.election_day && c.office ? I.done() : I.todo())}
+          ${MS.needsSignatures(st.cfg) ? (() => { const G = MS.signatures(st); return card("sigs", I.tick({ c: "var(--blue)" }), "var(--blue-soft)", "Signatures", G.goal ? `${U.int(G.collected)} of ${U.int(G.goal)} collected${G.deadline.date ? ` · due ${U.fmtDate(G.deadline.date)}` : ""}` : "How many, by when", G.goal && G.collected >= G.goal ? I.done() : I.todo()); })() : ""}
           ${card("plan", I.target({ c: "var(--blue)" }), "var(--blue-soft)", "Your plan", r.summary ? `Win number ${U.int(r.summary.winNumber)} votes` : "Win number and where to knock", p.planDone ? I.done() : I.todo())}
-          ${card("message", I.chat({ c: "var(--amber)" }), "var(--amber-soft)", "Your message", st.cfg.message_box.core_message ? "Message box, one sentence, slogans" : "Why you're running, in one sentence", p.msgDone ? I.done() : I.todo())}
+          ${card("message", I.chat({ c: "var(--amber)" }), "var(--amber-soft)", "Your message", st.cfg.message_box.core_message ? "Message box, one sentence, slogans" : isM() ? `Why vote ${MN().side}, in one sentence` : "Why you're running, in one sentence", p.msgDone ? I.done() : I.todo())}
           ${card("materials", I.screen({ c: "var(--green)" }), "var(--green-soft)", "Your materials", `${p.ready} of ${p.total} print pieces ready`, p.ready === p.total ? I.done() : I.todo())}
           ${card("checklist", I.tick({ c: "var(--ink)" }), "var(--chip)", "Before you print", p.need.length ? `${p.need.length} thing${p.need.length > 1 ? "s" : ""} to confirm` : "Ready for the printer", p.need.length ? I.todo() : I.done())}
           ${card("run", I.target({ c: "var(--ink)" }), "var(--chip)", "Run your campaign", runSub(), "")}
@@ -424,20 +478,20 @@
         <div class="card">${note("info", `Your campaign is saved <b>only in this browser on this device</b>. Your phone and laptop aren't connected — a backup file moves it between them. ${lastBackupText()}`)}
           <div class="linkrow" style="margin-top:8px"><button type="button" class="linkbtn" data-act="backup">Save a backup</button><a class="linkbtn" href="#/save">More saving options</a></div></div>
         ${installCard()}`,
-      actions: `<a class="btn" href="#/${!c.office ? "q/name" : !p.planDone ? "plan" : !p.msgDone ? "message" : "materials"}">Continue</a>`
+      actions: `<a class="btn" href="#/${(isM() ? !st.cfg.measure.short : !c.office) ? (isM() ? "q/measure" : "q/name") : !p.planDone ? "plan" : !p.msgDone ? "message" : "materials"}">Continue</a>`
     };
   };
 
   SCREENS.q = (id) => {
     const q = QUESTIONS[QI[id]] || QUESTIONS[0];
-    const inSec = QUESTIONS.filter((x) => x.section === q.section), idx = inSec.indexOf(q);
+    const inSec = flow().filter((f) => f.startsWith("q/")).map((f) => QUESTIONS[QI[f.slice(2)]]).filter((x) => x && x.section === q.section && x.id !== "kind"), idx = Math.max(0, inSec.indexOf(q));
     const here = "q/" + q.id, prev = prevOf(here) || "home";
-    const pct = Math.round(((FLOW.indexOf(here) + 1) / FLOW.length) * 100);
+    const F = flow(), pct = Math.round(((F.indexOf(here) + 1) / F.length) * 100);
     const t = (v) => (typeof v === "function" ? v() : v);
     return {
-      title: `${SECTIONS[q.section]} · ${idx + 1} of ${inSec.length}`, back: [prev, "Back"], cls: q.id === "precincts" && st.strategy.dataMode !== "quick" ? "wide" : q.id === "issues" ? "mid" : "",
+      title: q.id === "kind" ? "Get started" : `${secName(q.section)} · ${idx + 1} of ${inSec.length}`, back: [prev, "Back"], cls: q.id === "precincts" && st.strategy.dataMode !== "quick" ? "wide" : q.id === "issues" ? "mid" : "",
       html: `<div class="progress" role="progressbar" aria-label="Setup progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%"></div></div>
-        <h1 style="margin-top:28px">${esc(t(q.title))}</h1><p class="lede">${esc(t(q.sub) || "")}</p>${q.body()}${q.help ? help(q.help[0], q.help[1]) : ""}`,
+        <h1 style="margin-top:28px">${esc(t(q.title))}</h1><p class="lede">${esc(t(q.sub) || "")}</p>${q.body()}${q.help ? help(t(q.help)[0], t(q.help)[1]) : ""}`,
       live: q.live,
       actions: `<a class="btn" href="#/${nextOf(here)}">Continue</a>`
     };
@@ -462,20 +516,21 @@
     return {
       title: "Your plan", back: [prevOf("plan") || "home", "Back"], cls: "mid",
       html: `<h1>Your plan</h1>
+        ${MS.needsSignatures(st.cfg) ? sigPlanCard() : ""}
         ${sg.precinctSource === "utah" && sg.dataMode === "precincts" ? note("info", `Past results from Utah's official results site. Check matched precincts in the notes, and update “Registered now” with today's numbers. <a href="#/q/precincts">Review the table</a>`) : ""}
         ${sg.precinctSource === "openelections" && sg.dataMode === "precincts" ? note("info", `Past results from OpenElections. Check them against the county's report, and update “Registered now” with today's numbers. <a href="#/q/precincts">Review the table</a>`) : ""}
         ${sg.precinctSource === "unofficial" && sg.dataMode === "precincts" ? note("warn", `These numbers come from the county's <b>unofficial</b> results. When the county sends the official numbers, <a href="#/q/precincts">replace them</a> — the plan updates on its own.`) : ""}
         ${st.meta.example ? note("info", "Fictional example numbers (Rivertown).") : ""}
         <div class="cols"><div>
-        <div class="card center"><div class="muted" style="font-weight:600;font-size:15px">To win, you need about</div>
+        <div class="card center"><div class="muted" style="font-weight:600;font-size:15px">${V().win}</div>
           <div class="winbig">${U.int(s.winNumber)}</div><div style="font-weight:600">votes</div>
-          <p class="small" style="margin:10px auto 0;max-width:320px;color:var(--ink2)">${s.multiSeat ? `About what the last winner got, scaled to this year's turnout, plus a ${U.pct(s.margin)} cushion.` : `About ${U.int(s.raceVotes)} people will vote in your race. Half of them plus one, plus a ${U.pct(s.margin)} cushion in case turnout surprises you.`}</p>
+          <p class="small" style="margin:10px auto 0;max-width:320px;color:var(--ink2)">${s.multiSeat ? `About what the last winner got, scaled to this year's turnout, plus a ${U.pct(s.margin)} cushion.` : `About ${U.int(s.raceVotes)} people will vote ${isM() ? "on the measure" : "in your race"}. Half of them plus one, plus a ${U.pct(s.margin)} cushion in case turnout surprises you.`}</p>
           ${S.RACE_TYPES[sg.raceType].note ? `<p class="tiny muted" style="margin:8px 0 0">⚖️ ${esc(S.RACE_TYPES[sg.raceType].note)}</p>` : ""}</div>
         ${base != null ? `<div class="card"><div class="row" style="justify-content:space-between;font-weight:600;font-size:15px"><span>Your estimated starting point</span><span>~${U.int(base)}</span></div>
           <div class="bar2" role="img" aria-label="Estimated starting point ${U.int(base)} of ${U.int(s.winNumber)} votes"><div style="width:${basePct}%;background:var(--blue)"></div><div style="width:${100 - basePct}%;background:#F2A33A"></div></div>
-          <div class="legend"><span><span class="dot" style="background:var(--blue);width:10px;height:10px"></span>Votes a candidate like you usually gets here</span><span><span class="dot" style="background:#F2A33A;width:10px;height:10px"></span>${gap > 0 ? `~${U.int(gap)} more to win` : `~${U.int(-gap)} over the win number`}</span></div>
-          ${note("warn", `<b>This is history, not supporters you've found.</b> It's based on how a similar candidate did in past elections here. An unusual issue in that race, or big changes in who lives here (new housing, people moving in or out, new district lines), can throw it off. <a href="#/how">How we worked this out</a>`)}</div>`
-          : `<div class="card">${note("info", `Add the share a candidate like you usually gets to see your starting point. <a href="#/how">How we worked this out</a>`)}</div>`}
+          <div class="legend"><span><span class="dot" style="background:var(--blue);width:10px;height:10px"></span>Votes ${V().like} usually gets here</span><span><span class="dot" style="background:#F2A33A;width:10px;height:10px"></span>${gap > 0 ? `~${U.int(gap)} more to win` : `~${U.int(-gap)} over the win number`}</span></div>
+          ${note("warn", `<b>This is history, not supporters you've found.</b> It's based on ${V().similar} in past elections here. An unusual issue in that race, or big changes in who lives here (new housing, people moving in or out, new district lines), can throw it off. <a href="#/how">How we worked this out</a>`)}</div>`
+          : `<div class="card">${note("info", `Add the share ${V().like} usually gets to see your starting point. <a href="#/how">How we worked this out</a>`)}</div>`}
         </div><div>
         <div class="card flush"><p class="section-label" style="margin:12px 20px 4px">Where to spend your Saturdays</p>
           ${r.rows.length ? `<div class="list">${group("Persuade", "#F2A33A", "Persuade", "Close races")}${group("Turn Out", "var(--blue)", "Turn out", "Friendly, low turnout")}${group("Base - Light Touch", "var(--green)", "Light touch", "Friendly, already vote")}${group("Skip", "#AEAEB2", "Skip for now", "Hard to win")}</div>`
@@ -486,7 +541,7 @@
           <div class="stat"><span>Votes those conversations could add</span><b>~${U.int(fc.votesAdded)}</b></div>
           ${fc.needed ? `<div class="stat"><span>Votes still needed</span><b>${U.int(fc.needed)}</b></div>` : ""}
           ${fc.coverage != null ? note(fc.coverage >= 1 ? "ok" : "warn", fc.coverage >= 1 ? "Your door-knocking can cover the gap — if you keep the pace." : `Doors cover about ${U.pct(fc.coverage)} of the gap. Add volunteers or weeks, or lean on mail.`) : ""}
-          <p class="tiny muted" style="margin:8px 0 0">${st.strategy.field.volunteers} volunteers × 1 shift a week × 40 doors, plus 150 candidate doors a week, for 10 weeks. One added vote per 15 conversations is a planning guess — track your real numbers.</p></div>
+          <p class="tiny muted" style="margin:8px 0 0">${st.strategy.field.volunteers} volunteers × 1 shift a week × 40 doors, plus 150 ${V().doors} doors a week, for 10 weeks. One added vote per 15 conversations is a planning guess — track your real numbers.</p></div>
         </div></div>
         <div class="cols"><div>
         <div class="card"><h2>Calendar</h2>${upcoming.map((m) => `<div class="stat"><span>${esc(m.label)}${m.law ? ' <span class="law">⚖️</span>' : ""}</span><b>${U.fmtDate(m.date)}</b></div>`).join("") || '<p class="muted small">Add Election Day to build your calendar.</p>'}
@@ -500,7 +555,7 @@
           : `<div class="card"><h2>Budget</h2><p class="muted small">Add your likely budget to see the split.</p><a class="linkbtn" href="#/q/budget">Add budget</a></div>`}
         </div></div>
         <div class="linkrow" style="margin:16px 4px"><button type="button" class="linkbtn" data-act="plan-dl">Download the plan</button><a class="linkbtn" href="#/how">How we worked this out</a><a class="linkbtn" href="#/q/source">Change numbers</a></div>`,
-      actions: `<a class="btn" href="#/${nextOf("plan")}">Next: ${st.cfg.candidate.bio_short ? "your message" : "about you"}</a>`
+      actions: `<a class="btn" href="#/${nextOf("plan")}">Next: ${(isM() ? st.cfg.measure.what : st.cfg.candidate.bio_short) ? "your message" : V().next}</a>`
     };
   };
 
@@ -519,12 +574,12 @@
           <div class="stat"><span>Votes expected in this race</span><b>${U.int(s.raceVotes)}</b></div>
           <div class="stat"><span>Half plus one</span><b>${U.int(s.votesToWin)}</b></div>
           <div class="stat"><span>Plus a ${U.pct(s.margin)} cushion = <b>win number</b></span><b>${U.int(s.winNumber)}</b></div>
-          ${s.expectedBase != null ? `<div class="stat"><span>Votes a candidate like you usually gets here</span><b>~${U.int(s.expectedBase)}</b></div>` : ""}</div>` : ""}
+          ${s.expectedBase != null ? `<div class="stat"><span>Votes ${V().like} usually gets here</span><b>~${U.int(s.expectedBase)}</b></div>` : ""}</div>` : ""}
         <div class="card"><h2>Settings</h2>
           <div class="two">${fieldPct("strategy.margin", "Cushion over 50% + 1")}${fieldPct("strategy.turnoutOverride", "Expected turnout", "Blank = average of past elections")}</div>
           <div class="two">${fieldPct("strategy.thresholds.base", "Friendly at or above")}${fieldPct("strategy.thresholds.persuadeLow", "Close at or above")}</div>
-          <p class="hint">Precincts where a candidate like you got at least the “friendly” share are friendly: <b>Turn out</b> if turnout is below the district average, <b>Light touch</b> if not. Between the two shares: <b>Persuade</b>. Below: <b>Skip</b>. Within each group, precincts are ranked by how many votes are there to win.</p></div>
-        ${r.rows.length ? `<div class="card"><h2>Every precinct</h2><div class="scrollx" tabindex="0" role="region" aria-label="Every precinct, scrollable table"><table class="data"><thead><tr><th>Precinct</th><th>Group</th><th>Turnout</th><th>Like you</th><th>Voters</th><th>Score</th></tr></thead><tbody>
+          <p class="hint">Precincts where ${V().like} got at least the “friendly” share are friendly: <b>Turn out</b> if turnout is below the district average, <b>Light touch</b> if not. Between the two shares: <b>Persuade</b>. Below: <b>Skip</b>. Within each group, precincts are ranked by how many votes are there to win.</p></div>
+        ${r.rows.length ? `<div class="card"><h2>Every precinct</h2><div class="scrollx" tabindex="0" role="region" aria-label="Every precinct, scrollable table"><table class="data"><thead><tr><th>Precinct</th><th>Group</th><th>Turnout</th><th>${V().likeShort}</th><th>Voters</th><th>Score</th></tr></thead><tbody>
           ${r.rows.map((x) => `<tr><td>${esc(x.precinct)}${x.flags.length ? `<br><span class="tiny muted">${esc(x.flags.join("; "))}</span>` : ""}</td><td>${esc(x.category === "Base - Light Touch" ? "Light touch" : x.category)}</td><td>${U.pct(x.avg_turnout, 1)}</td><td>${U.pct(x.avg_support, 1)}</td><td>${U.int(x.projected_race_voters)}</td><td>${U.int(x.priority_score)}</td></tr>`).join("")}</tbody></table></div>
           <p class="tiny muted">“Small sample” means fewer than ${S.SMALL_PRECINCT_VOTERS} expected voters — treat the numbers loosely.</p></div>` : ""}
         <div class="card"><h2>What this can't tell you</h2><p class="small">These are estimates from past elections, not a poll and not a list of supporters. They miss new residents, new district lines, and anything unusual about the past races. Your real door-knocking results beat these numbers — track them weekly.</p></div>`,
@@ -543,7 +598,7 @@
     const ok = (b) => (b ? `<span style="color:var(--green)">${I.tick({ s: 20 })}</span>` : "");
     return {
       title: "Your message", back: [prevOf("message"), "Back"], cls: "mid",
-      html: `<h1>Think through the whole race</h1><p class="lede">Four short lists — what you'll say, and what they'll say. Then one sentence that says it all.</p>
+      html: `<h1>Think through the whole ${isM() ? "campaign" : "race"}</h1><p class="lede">Four short lists — what you'll say, and what ${isM() ? "the other side" : "they"}'ll say. Then one sentence that says it all.</p>
         <div class="quads">
           ${quad("Q1", esc((mb.q1 || []).filter(Boolean).slice(0, 2).join(". ")), ok((mb.q1 || []).filter(Boolean).length))}
           ${quad("Q2", esc(((mb.q2 || []).find((q) => q.text) || {}).text || ""), q2n && q2src === q2n ? ok(true) : q2n ? '<span class="tag warn">source?</span>' : "", q2n ? `${q2src} of ${q2n} with a source` : "")}
@@ -551,11 +606,11 @@
           ${quad("Q4", esc((mb.q4 || []).filter(Boolean).slice(0, 2).join(". ")), ok((mb.q4 || []).filter(Boolean).length))}
         </div>
         <div class="card"><label class="lbl" for="core" style="margin-top:0">Your one sentence</label>
-          <textarea class="field" id="core" rows="3" data-bind="cfg.message_box.core_message" placeholder="[Name] will [do this local thing], because [proof from your record] — [unlike / while] [the contrast].">${esc(mb.core_message)}</textarea>
+          <textarea class="field" id="core" rows="3" data-bind="cfg.message_box.core_message" placeholder="${isM() ? "[Prop 1] will [do this local thing], so [who it helps] — [unlike / while] [what happens if nothing changes]." : "[Name] will [do this local thing], because [proof from your record] — [unlike / while] [the contrast]."}">${esc(mb.core_message)}</textarea>
           <div data-live="corecheck"></div>
           ${sentenceBuilder()}</div>
         ${help("What makes a good sentence?", "<p>Your strongest “why you” point plus your strongest contrast, tied to a local issue.</p><p>• Under 25 words.<br>• A neighbor could repeat it after hearing it once.<br>• It's true and you can prove it.<br>• It doesn't require knowing anything about politics.</p><p>The four lists are the Tully message box, used by campaigns of every party.</p>")}`,
-      live: { corecheck: () => { const mb = st.cfg.message_box, c = M.coreCheck(mb.core_message); return `<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><span class="tag ${c.ok ? "ok" : "warn"}">${c.text}</span><span class="tag">Combine: why you + contrast</span></div>${mb.prev_core ? `<p class="tiny muted" style="margin:8px 0 0">Your previous sentence: “${esc(mb.prev_core)}” <button type="button" class="linkbtn" style="min-height:0;padding:0" data-act="sb-restore">Put it back</button></p>` : ""}`; },
+      live: { corecheck: () => { const mb = st.cfg.message_box, c = M.coreCheck(mb.core_message); return `<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><span class="tag ${c.ok ? "ok" : "warn"}">${c.text}</span><span class="tag">Combine: ${esc(M.QUADS.Q1.name.toLowerCase())} + contrast</span></div>${mb.prev_core ? `<p class="tiny muted" style="margin:8px 0 0">Your previous sentence: “${esc(mb.prev_core)}” <button type="button" class="linkbtn" style="min-height:0;padding:0" data-act="sb-restore">Put it back</button></p>` : ""}`; },
         sbpreview: () => {
           const t = builtSentence();
           if (!t) return "";
@@ -574,20 +629,20 @@
     const mb = st.cfg.message_box, b = mb.builder || {};
     const chips = (part, items) => items.length ? `<div class="chips" style="margin-top:8px" role="group" aria-label="Start from your own words">${items.slice(0, 4).map((t) => `<button type="button" class="chip" data-act="sb-chip" data-arg="${part}" data-text="${esc(t)}">${esc(t.length > 48 ? t.slice(0, 46) + "…" : t)}</button>`).join("")}</div>` : "";
     const issues = (mb.issues || []).map((i) => i.title).filter(Boolean);
-    const q1 = (mb.q1 || []).filter(Boolean).concat((st.cfg.candidate.bio_points || []).filter(Boolean));
+    const q1 = (mb.q1 || []).filter(Boolean).concat(((isM() ? st.cfg.measure.points : st.cfg.candidate.bio_points) || []).filter(Boolean));
     const q2 = (mb.q2 || []).map((q) => q.text).filter(Boolean);
     return `<details class="help" style="box-shadow:none;padding:0;margin-top:14px"${b.open ? " open" : ""} data-act="sb-toggle"><summary>${I.plus({ c: "var(--blue)" })}Build it in three parts</summary><div style="padding:0">
       <p class="small" style="margin:0 0 4px">Write each part in your own words, or tap one of your points to start from it. We join them; you polish.</p>
-      <label class="lbl" for="sb-do">1 · What you'll do <span class="opt">(starts “${esc(firstName() === "you" ? "[Your name]" : st.cfg.candidate.full_name)} will…”)</span></label>
+      <label class="lbl" for="sb-do">1 · What ${isM() ? "it will" : "you'll"} do <span class="opt">(starts “${esc(isM() ? MN().short : firstName() === "you" ? "[Your name]" : st.cfg.candidate.full_name)} will…”)</span></label>
       <input class="field sm" id="sb-do" data-bind="cfg.message_box.builder.do" value="${esc(b.do || "")}" placeholder="finally fix east-side flooding">${chips("do", issues)}
-      <label class="lbl" for="sb-why">2 · Why you can do it</label>
+      <label class="lbl" for="sb-why">2 · ${isM() ? "Why it matters" : "Why you can do it"}</label>
       <input class="field sm" id="sb-why" data-bind="cfg.message_box.builder.why" value="${esc(b.why || "")}" placeholder="He's an engineer who already cleared Mill Creek">${chips("why", q1)}
       <label class="lbl" for="sb-con">3 · The contrast <span class="opt">(optional)</span></label>
       <input class="field sm" id="sb-con" data-bind="cfg.message_box.builder.contrast" value="${esc(b.contrast || "")}" placeholder="City Hall left it “pending” six years">${chips("contrast", q2)}
       <div data-live="sbpreview"></div></div></details>`;
   };
   const builtSentence = () => {
-    const b = st.cfg.message_box.builder || {}, nm = st.cfg.candidate.full_name || "[Your name]";
+    const b = st.cfg.message_box.builder || {}, nm = isM() ? MN().short : st.cfg.candidate.full_name || "[Your name]";
     const clean = (t) => String(t || "").trim().replace(/[.;,\s]+$/, "");
     const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
     let d = clean(b.do), w = clean(b.why), c = clean(b.contrast);
@@ -612,10 +667,15 @@
       body = (mb.q2 || []).map((v, i) => `<div class="entry">${field({ bind: `cfg.message_box.q2.${i}.text`, label: `Contrast ${i + 1}`, sm: true, rows: 2, ph: "The east-side drainage study has been “pending” for six years." })}${field({ bind: `cfg.message_box.q2.${i}.source`, label: "Source", sm: true, ph: "City Council minutes, 2021–2027" })}<button type="button" class="linkbtn" data-act="box-del" data-arg="q2.${i}">Remove</button></div>`).join("");
       body += `<button type="button" class="linkbtn" data-act="box-add" data-arg="q2">+ Add a contrast point</button>`;
     } else {
-      body = (mb.q3_responses || []).map((v, i) => `<div class="entry">${field({ bind: `cfg.message_box.q3_responses.${i}.attack`, label: `What they'll say`, sm: true, ph: "No government experience" })}${field({ bind: `cfg.message_box.q3_responses.${i}.response`, label: "Your answer, in one sentence", sm: true, rows: 2, ph: "Acknowledge it, then pivot to why you." })}<button type="button" class="linkbtn" data-act="box-del" data-arg="q3_responses.${i}">Remove</button></div>`).join("");
+      body = (mb.q3_responses || []).map((v, i) => `<div class="entry">${field({ bind: `cfg.message_box.q3_responses.${i}.attack`, label: `What they'll say`, sm: true, ph: isM() ? "It will raise taxes" : "No government experience" })}${field({ bind: `cfg.message_box.q3_responses.${i}.response`, label: "Your answer, in one sentence", sm: true, rows: 2, ph: "Acknowledge it, then pivot to why you." })}<button type="button" class="linkbtn" data-act="box-del" data-arg="q3_responses.${i}">Remove</button></div>`).join("");
       body += `<button type="button" class="linkbtn" data-act="box-add" data-arg="q3_responses">+ Add an attack</button>`;
     }
-    const guide = {
+    const guide = isM() ? {
+      Q1: "The best reasons to vote " + MN().side + ": what it does, who it helps, what it costs. Pull from the facts you wrote about what it does.",
+      Q2: "The honest contrast: " + (MN().side === "YES" ? "what happens if nothing changes, and how long it's been that way." : "what the measure would really do, from its own text.") + " <b>Every point needs a source</b> — the measure's text, meeting minutes, a fiscal estimate, a news story.",
+      Q3: "Be brutally honest: what will the other side say? Give each one a one-sentence answer that acknowledges it and pivots back to your best reason.",
+      Q4: "Why the other side says voters should vote " + (MN().side === "YES" ? "NO" : "YES") + ". You won't repeat these — knowing them helps you answer."
+    }[q] : {
       Q1: "Your strengths, record and values. Pull from your interview and the proof points you wrote about yourself.",
       Q2: "The honest contrast. Keep it factual and about their public record or positions. <b>Every point needs a source</b> — meeting minutes, a vote record, a news story. Nothing gets printed without one.",
       Q3: "Be brutally honest: what will they say about you? Give each one a one-sentence answer that acknowledges it and pivots back to why you.",
@@ -716,7 +776,7 @@
     const piece = st.cfg.pieces[i];
     const side = view.side[id] || "front";
     const all = R.activePieces(st);
-    const ctxName = R.pieceName(piece).replace("{first}", st.cfg.candidate.first_name || "you");
+    const ctxName = pieceLabel(piece);
     const r = result(), g = S.groups(r.rows);
     const tg = (piece.targets || []).map((t) => `${g[t] ? g[t].length : 0} ${TARGET_PLAIN[t]}`).join(" + ");
     const precincts = (piece.targets || []).flatMap((t) => (g[t] || []).map((x) => x.precinct));
@@ -726,7 +786,7 @@
     const fields = (PIECE_FIELDS[piece.type] || []).map(([k, l]) => field({ bind: `cfg.pieces.${i}.content.${k}`, label: l, sm: true, id: `pf-${k}`, ph: R.defaults(st, piece)[k] || "", hint: k.includes("headline") || k === "slogan" ? "Blank = uses your slogans automatically." : "" })).join("");
     const signPickers = isSign && piece.lang === "en" ? `<p class="lbl">Colors</p><div class="row" data-live="signpal">${signPalettes()}</div>
       <p class="lbl">Pick from your slogans</p><div class="card flush" data-live="signslogans">${signSlogans(i)}</div>` : "";
-    const sidebar = `<nav class="side sidelist" aria-label="Materials"><div class="h">Print</div>${all.map((p) => `<a href="#/piece/${p.id}"${p.id === id ? ' aria-current="page"' : ""}>${esc(R.pieceName(p).replace("{first}", st.cfg.candidate.first_name || "you"))}</a>`).join("")}<div class="h">Online</div><a href="#/website">Website</a><a href="#/social">Social &amp; ads</a><a href="#/emails">Emails</a></nav>`;
+    const sidebar = `<nav class="side sidelist" aria-label="Materials"><div class="h">Print</div>${all.map((p) => `<a href="#/piece/${p.id}"${p.id === id ? ' aria-current="page"' : ""}>${esc(pieceLabel(p))}</a>`).join("")}<div class="h">Online</div><a href="#/website">Website</a><a href="#/social">Social &amp; ads</a><a href="#/emails">Emails</a></nav>`;
     const info = `<div class="card"><div class="tiny muted" style="font-weight:600">Who gets it</div><div class="small">${!r.rows.length ? `${esc((piece.targets || []).map((t) => TARGET_PLAIN[t]).join(" + ") || "Everyone")} precincts<br><span class="tiny muted">Add precinct results to see which ones.</span>` : tg ? `${precincts.length} precincts: ${esc(tg)}` : "Everyone"}${precincts.length ? `<br><span class="tiny muted">${precincts.map(esc).join(", ")}</span>` : ""}</div>
         <div class="tiny muted" style="font-weight:600;margin-top:10px">Uses</div><div class="small">${esc(M.quadLabel(piece.quadrants))}</div>
         ${startBy ? `<div class="tiny muted" style="font-weight:600;margin-top:10px">Send to printer by</div><div class="small"><b>${U.fmtDate(startBy, "en", "long")}</b><br><span class="tiny muted">In hand ${U.fmtDate(ready)} · ${piece.lead_days} days for design, print and delivery</span></div>` : ""}
@@ -751,9 +811,9 @@
           let h = "";
           if (x.legibility) {
             const nm = x.legibility.filter((l) => /name/i.test(l.label)).pop();
-            if (nm) h += note(nm.inches >= 3.5 ? "ok" : "warn", `<b>${nm.inches >= 3.5 ? "Readable from a car." : "Hard to read from a car."}</b> Your name is ${nm.inches.toFixed(1)} inches tall — readable from about ${Math.round(nm.feet)} feet, or ${nm.seconds.toFixed(1)} seconds at 35 mph.${nm.inches < 3.5 ? (st.cfg.brand.type_pairing !== "condensed" ? ' <button type="button" class="linkbtn" data-act="condensed">Try the Condensed type style</button>' : " Use fewer letters if you can — a nickname or just your last name.") : ""}`, I.car({ s: 20 }));
+            if (nm) h += note(nm.inches >= 3.5 ? "ok" : "warn", `<b>${nm.inches >= 3.5 ? "Readable from a car." : "Hard to read from a car."}</b> ${isM() ? "The big words are" : "Your name is"} ${nm.inches.toFixed(1)} inches tall — readable from about ${Math.round(nm.feet)} feet, or ${nm.seconds.toFixed(1)} seconds at 35 mph.${nm.inches < 3.5 ? (st.cfg.brand.type_pairing !== "condensed" ? ' <button type="button" class="linkbtn" data-act="condensed">Try the Condensed type style</button>' : " Use fewer letters if you can — a nickname or just your last name.") : ""}`, I.car({ s: 20 }));
           }
-          h += x.warnings.filter((w) => !(x.legibility && /^Your name is/.test(w))).map((w) => note(/photo/.test(w) ? "info" : "warn", esc(w))).join("");
+          h += x.warnings.filter((w) => !(x.legibility && /^(Your name is|The big words are)/.test(w))).map((w) => note(/photo/.test(w) ? "info" : "warn", esc(w))).join("");
           return h;
         },
         signpal: signPalettes, signslogans: () => signSlogans(i)
@@ -987,13 +1047,13 @@
   };
 
   const pickedHtml = (pl) => {
-    let body = `<p class="section-label">2 · In each election, the race and candidate most like you</p>`;
+    let body = `<p class="section-label">2 · In each election, the race and ${isM() ? "the side most like yours" : "candidate most like you"}</p>`;
     oeView.picked.forEach((x, i) => {
       const race = pickedRace(x);
       const cands = race ? [...race.cands.entries()].sort((a, b) => b[1].total - a[1].total) : [];
       body += `<div class="card"><h2>${esc(x.label)}</h2>
         <label class="lbl" for="oer${i}">Race</label><select class="field sm" id="oer${i}" data-act="oe-race" data-arg="${i}">${x.sum.races.map((r) => `<option value="${esc(r.key)}"${r.key === x.raceKey ? " selected" : ""}>${esc(r.key)}${r.voteFor > 1 ? ` (vote for ${r.voteFor})` : ""} · ${U.int(r.total)} votes</option>`).join("")}</select>
-        <label class="lbl" for="oec${i}">Candidate like you</label><select class="field sm" id="oec${i}" data-act="oe-cand" data-arg="${i}">${cands.map(([k, c]) => `<option value="${esc(k)}"${k === x.cand ? " selected" : ""}>${esc(k)}${c.party ? ` (${esc(c.party)})` : ""} · ${U.int(c.total)}</option>`).join("")}</select>
+        <label class="lbl" for="oec${i}">${V().sideLabel}</label><select class="field sm" id="oec${i}" data-act="oe-cand" data-arg="${i}">${cands.map(([k, c]) => `<option value="${esc(k)}"${k === x.cand ? " selected" : ""}>${esc(k)}${c.party ? ` (${esc(c.party)})` : ""} · ${U.int(c.total)}</option>`).join("")}</select>
         ${race && race.voteFor > 1 ? note("info", `Voters picked ${race.voteFor} in this race, so we count the race's voters as total votes ÷ ${race.voteFor}.`) : ""}
         ${!x.sum.reg.size ? note("warn", `This ${x.dropped ? "file" : "election"} doesn't list registered voters by precinct, so it can't be used for turnout until you type them in from the county's “Statement of Votes Cast”.${!x.sum.bal.size && oeView.estimate ? " Ballots cast aren't listed either; we'll use the race with the most voters as a close stand-in." : ""} Precincts keep their other elections meanwhile.`) : !x.sum.bal.size ? note("info", oeView.estimate ? "This file doesn't list ballots cast, so we'll use the race with the most voters as a close stand-in, and mark those precincts." : "This file doesn't list ballots cast. Type them in from the county's report.") : ""}
         <p class="tiny muted" style="margin:8px 0 0">${x.sum.precincts.length} precincts${x.sum.asOf ? ` · results as of ${U.fmtDate(String(x.sum.asOf).slice(0, 10), "en", "short")}` : ""} · <button type="button" class="linkbtn" style="min-height:0;padding:0" data-act="oe-remove" data-arg="${esc(x.file.path)}">Remove this election</button></p></div>`;
@@ -1069,6 +1129,115 @@
       <p class="tiny muted center" style="margin-top:24px">Campaign-in-a-Box is free and open source (MIT). Not legal advice.</p>`
   });
 
+  /* --------------------------------------------------------- ballot measures */
+  // Signature question body: Utah's rule built in, anywhere else typed in.
+  const sigBody = () => {
+    const m = st.cfg.measure, ut = st.cfg.place.state === "UT";
+    if (!MS.needsSignatures(st.cfg)) return note("info", m.side === "no" ? "Opponents don't gather signatures. Your plan starts with the vote." : "The measure is already on the ballot. Your plan starts with the vote.");
+    const rule = MS.rule(st.cfg), lvl = m.level === "county" ? "county" : "city";
+    let h = "";
+    if (ut && m.level !== "state") {
+      const classes = lvl === "county" ? MS.UT.countyClasses : MS.UT.cityClasses;
+      h += `<label class="lbl" for="m-class">${lvl === "county" ? "County" : "City"} class <span class="law">⚖️</span></label>
+        <select class="field" id="m-class" data-act="m-class"><option value="">Choose</option>${classes.map(([v, l]) => `<option value="${v}"${m.utClass === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+        <p class="hint">Utah sorts ${lvl === "county" ? "counties" : "cities"} by population. Your clerk can tell you which class you are.</p>`;
+      if (m.type === "referendum") h += `<div class="card flush" style="margin-top:10px"><label class="toggle"><input type="checkbox" data-bind="cfg.measure.landUse" ${m.landUse ? "checked" : ""}><span class="grow"><b>It's a land-use law</b><br><span class="small muted">A zoning or development decision. These need more signatures.</span></span></label></div>`;
+      h += field({ bind: "cfg.measure.active_voters", label: `Active voters in the ${lvl}`, im: "numeric", sm: true, hint: "As of January 1 this year. Ask your clerk." });
+    }
+    if (ut && m.level === "state" && !(rule && rule.fixed)) h += field({ bind: "cfg.measure.active_voters", label: "Active voters statewide", im: "numeric", sm: true, hint: "As of January 1 after the last general election. The Lieutenant Governor's office posts it." });
+    h += field({ bind: "cfg.measure.sig_needed", label: "Valid signatures required", opt: ut ? "fills in from the rule" : "", im: "numeric", sm: true, ph: "", hint: ut ? "Type the clerk's exact number if you have it — it replaces our calculation." : "Ask your election office for the exact number." });
+    if (m.type === "initiative") h += field({ bind: "cfg.measure.filed", label: "Date you file (or filed) the application", kind: "date", type: "date", sm: true });
+    else if (m.level === "state") h += field({ bind: "cfg.measure.session_end", label: "Day the Legislature adjourned", kind: "date", type: "date", sm: true });
+    else h += `${field({ bind: "cfg.measure.law_passed", label: "Day the council or commission passed the law", kind: "date", type: "date", sm: true })}${field({ bind: "cfg.measure.petition_received", label: "Day the clerk gave you the petition", opt: "if you have it", kind: "date", type: "date", sm: true })}`;
+    h += field({ bind: "cfg.measure.sig_deadline", label: "Signature deadline", opt: ut ? "worked out for you" : "", kind: "date", type: "date", sm: true, hint: ut ? "Leave blank to use Utah's rule. Type a date to override it." : "" });
+    h += `<div class="two">${field({ bind: "cfg.measure.cushion", label: "Cushion", im: "decimal", sm: true, hint: "1.3 = collect 30% extra" })}${field({ bind: "cfg.measure.per_hour", label: "Signatures per volunteer hour", im: "numeric", sm: true, hint: "A planning guess" })}</div>`;
+    return h + `<div data-live="sigsum">${sigSummary()}</div>`;
+  };
+  const sigSummary = () => {
+    if (!MS.needsSignatures(st.cfg)) return "";
+    const G = MS.signatures(st), r = G.rule;
+    let h = "";
+    if (r && r.needClass) h += note("info", "Choose the class to work out how many signatures you need.");
+    if (G.needed) h += `<div class="card"><div class="stat"><span>Valid signatures required${G.how === "computed" ? ` (${r.pct}% of active voters)` : G.how === "state" ? " (2026 ballot)" : ""}</span><b>${U.int(G.needed)}</b></div>
+      <div class="stat"><span>Your goal, with a ${Math.round((G.cushion - 1) * 100)}% cushion</span><b>${U.int(G.goal)}</b></div>
+      ${G.deadline.date ? `<div class="stat"><span>Due${G.deadline.estimate ? " (estimate)" : ""}</span><b>${U.fmtDate(G.deadline.date, "en", "long")}</b></div>` : ""}
+      ${G.perWeek ? `<div class="stat"><span>Needed each week from now</span><b>${U.int(G.perWeek)}</b></div><div class="stat"><span>Volunteer hours, at ${G.perHour} an hour</span><b>${U.int(G.hours)}</b></div>` : ""}
+      ${r && r.spread ? `<p class="small" style="margin:10px 0 0">⚖️ They must also be spread out: ${esc(r.spread)}.</p>` : ""}
+      ${G.deadline.date ? `<p class="tiny muted" style="margin:6px 0 0">${esc(G.deadline.why)}</p>` : ""}
+      ${r && r.source ? `<p class="tiny muted" style="margin:6px 0 0">${esc(r.note || "")} Source: <a href="${esc(r.source.url)}" target="_blank" rel="noopener noreferrer">${esc(r.source.title)}</a></p>` : ""}</div>`;
+    h += `<p class="tiny muted" style="margin:8px 4px 0">Why a cushion: some signatures are always thrown out (not registered, wrong address, signed twice) and signers can ask to be removed. In 2025, 251,274 of about 320,000 signatures on a Utah referendum were verified (78%); a 2026 initiative fell short in one Senate district after signers withdrew.</p>`;
+    return h;
+  };
+  const sigPlanCard = () => {
+    const G = MS.signatures(st);
+    if (!G.goal) return `<div class="card">${note("info", `Add your signature numbers to plan the petition drive. <a href="#/q/msigs">Add them</a>`)}</div>`;
+    const pct = Math.min(100, (G.collected / G.goal) * 100);
+    return `<div class="card"><div class="row" style="justify-content:space-between;font-weight:600;font-size:15px"><span>Signatures first</span><span>${U.int(G.collected)} of ${U.int(G.goal)}</span></div>
+      <div class="bar2" role="img" aria-label="${U.int(G.collected)} of ${U.int(G.goal)} signatures"><div style="width:${pct}%;background:var(--blue)"></div><div style="width:${100 - pct}%;background:var(--line)"></div></div>
+      <p class="small" style="margin:8px 0 0">${G.past ? "The deadline has passed." : G.deadline.date ? `Due ${U.fmtDate(G.deadline.date, "en", "long")} — about ${U.int(G.perWeek || 0)} a week from now.` : "Add the deadline."} <a href="#/sigs">Signature plan</a></p></div>`;
+  };
+  SCREENS.sigs = () => {
+    const G = MS.signatures(st), m = st.cfg.measure, ut = st.cfg.place.state === "UT";
+    const vols = U.num(st.strategy.field.volunteers) || 0;
+    const perVolWeek = G.perWeek && vols ? Math.ceil(G.perWeek / vols) : null;
+    return {
+      title: "Signatures", back: ["home", "Home"], cls: "mid",
+      html: `<h1>Signatures</h1><p class="lede">Before anyone can vote on ${esc(MN().short)}, enough registered voters have to sign the petition. This is usually the hardest part.</p>
+        ${MS.needsSignatures(st.cfg) ? `${sigPlanCard()}${sigSummary()}
+        ${perVolWeek ? `<div class="card"><h2>What that means for your volunteers</h2><p class="small" style="margin:0">With ${vols} volunteers, each one needs about <b>${U.int(perVolWeek)} signatures a week</b> — roughly ${Math.max(1, Math.round(perVolWeek / G.perHour))} hour${Math.round(perVolWeek / G.perHour) === 1 ? "" : "s"} at a busy spot. <a href="#/q/budget">Change volunteers</a></p></div>` : ""}
+        <div class="card"><h2>Where signatures come from</h2><ul class="plain">
+          <li>Busy, public places where people have a minute: farmers markets, libraries, parks, community events. Ask permission on private property.</li>
+          <li>Door to door in your friendliest precincts (your plan's <b>Light touch</b> and <b>Turn out</b> groups).</li>
+          <li>Supporters signing at home events and asking two neighbors.</li></ul>
+          <p class="small" style="margin:10px 0 0">Track signatures each week on <a href="#/dash">Weekly numbers</a>. Check a sample of your own packets against the voter list before you turn them in.</p></div>
+        <div class="card"><h2>Petition rules to get right</h2><ul class="plain">
+          ${ut ? `<li>Only handwritten signatures from registered Utah voters on the official petition pages. ⚖️</li>
+          <li>Circulators must be at least 18. Paid circulators are paid by the hour, not per signature. ⚖️</li>
+          <li>Signers can ask to have their signature removed after you turn packets in. ⚖️</li>
+          ${m.level === "state" && m.type === "initiative" ? "<li>Each packet is due to the county clerk within 30 days of its first signature. ⚖️</li>" : ""}`
+          : "<li>Ask your election office: who can sign, who can circulate, how packets are turned in, and whether signers can withdraw. ⚖️</li>"}
+          </ul><p class="small" style="margin:10px 0 0"><a href="#/law">Check the rules</a> · <a href="#/measures">How ballot measures work</a></p></div>`
+          : note("info", m.side === "no" ? "You're campaigning against the measure, so there are no signatures to collect." : "The measure is already on the ballot. Go straight to your plan for the vote.")}`,
+      actions: `<a class="btn" href="#/q/msigs">Change signature numbers</a>`
+    };
+  };
+
+  // "How ballot measures work": the steps, and what has actually happened to Utah measures lately.
+  const MEASURE_STEPS = [
+    ["Write it and file it", "Sponsors (in Utah, at least five) file the proposed law or the challenged law with the clerk or the state, with notarized signatures. The government checks that it can legally go to voters and estimates its cost."],
+    ["Public hearings (statewide)", "For a Utah statewide initiative, sponsors hold seven hearings around the state before collecting signatures."],
+    ["Collect signatures", "Registered voters sign official petition pages by hand. The number needed is a share of active voters — and often must come from many parts of the district."],
+    ["Verification and removal", "Clerks check every signature against the voter list. Signers can ask to be removed for a period afterward, so campaigns collect extra."],
+    ["Arguments for the voter guide", "Both sides can write arguments for the official voter information pamphlet, with strict word limits and deadlines."],
+    ["The vote", "A measure passes with more than half the votes cast on it (unless the state requires more). A referendum that fails repeals the law."],
+    ["After it passes", "The law takes effect on the date the law sets. Lawmakers may be able to change a voter-approved law — in Utah this is being fought out in court."]
+  ];
+  const MEASURE_EXAMPLES = [
+    { what: "Utah voters passed Proposition 3, expanding Medicaid, 53% to 47%. A few months later the Legislature replaced it with its own version, adding a work requirement and enrollment caps.", when: "November 2018 – February 2019", source: { title: "Ballotpedia News", url: "https://news.ballotpedia.org/2019/02/12/utah-governor-signs-law-changing-proposition-3-the-medicaid-expansion-initiative-approved-in-november-2018/" }, lesson: "Winning the vote isn't always the last step." },
+    { what: "A referendum on a law banning public-employee collective bargaining turned in more than 320,000 signatures; 251,274 were verified. Before the vote, the Legislature repealed the law itself, which cancelled the referendum.", when: "April–December 2025", source: { title: "KPCW", url: "https://www.kpcw.org/state-regional/2025-12-10/utah-lawmakers-repeal-anti-public-union-law-rather-than-face-november-vote-but-future-uncertain" }, lesson: "A strong signature drive can change the outcome without a vote." },
+    { what: "An initiative to repeal Proposition 4 (independent redistricting) had more than 160,000 verified signatures but missed the ballot: about 9,000 voters withdrew, dropping one Senate district below its 8% requirement.", when: "March 2026", source: { title: "Ballotpedia News", url: "https://news.ballotpedia.org/2026/03/28/utah-redistricting-initiative-to-repeal-proposition-4-will-not-be-on-the-2026-ballot-after-enough-voters-withdraw-their-signatures/" }, lesson: "Where signatures come from matters as much as how many." },
+    { what: "A Summit County referendum against a 50-acre development agreement at Kimball Junction reached about 5,700 signatures in the clerk's provisional count against roughly 4,700 needed — and then went to court over rejected signatures and a new state law.", when: "2025", source: { title: "TownLift", url: "https://townlift.com/2025/07/dakota-pacific-referendum-hits-signature-threshold-in-provisional-count-judge-to-make-final-call/" }, lesson: "Local land-use referendums are common and often end up in court." },
+    { what: "Orem residents filed a referendum against a council rezone of about 14 acres; the city recorder declared the petition didn't have enough signatures to reach the ballot.", when: "2025", source: { title: "City of Orem", url: "https://orem.gov/referendum-petition" }, lesson: "Most local petitions fall short — plan for the cushion." },
+    { what: "Utah voters rejected Amendment B, which would have required citizen initiatives that raise taxes to pass with 60% instead of a simple majority.", when: "November 2026", source: { title: "KUER", url: "https://www.kuer.org/politics-government/2026-11-03/election-2026-utah-results-amendment-b-fails-amendment-a" }, lesson: "The rules themselves are on the ballot sometimes." }
+  ];
+  SCREENS.measures = () => ({
+    title: "How ballot measures work", back: st && st.meta.seenWelcome ? ["home", "Home"] : ["welcome", "Start"], cls: "mid",
+    html: `<h1>How ballot measures work</h1>
+      <p class="lede">An <b>initiative</b> lets voters propose a law. A <b>referendum</b> lets voters decide whether to keep a law the government passed. Either way, you can campaign for YES or for NO.</p>
+      <p class="section-label">The steps</p>
+      <div class="card"><ol class="plain">${MEASURE_STEPS.map(([t, d]) => `<li><b>${esc(t)}.</b> ${esc(d)}</li>`).join("")}</ol>
+        <p class="tiny muted" style="margin:10px 0 0">Steps and deadlines differ by state and by city or county. ⚖️ Utah's are built into the app; elsewhere, ask your election office. Sources: <a href="${MS.UT.sources.stateSteps.url}" target="_blank" rel="noopener noreferrer">statewide</a>, <a href="${MS.UT.sources.localSteps.url}" target="_blank" rel="noopener noreferrer">local initiative</a> and <a href="${MS.UT.sources.localRefSteps.url}" target="_blank" rel="noopener noreferrer">local referendum</a> instructions (vote.utah.gov).</p></div>
+      <p class="section-label">Utah's signature rules</p>
+      <div class="card"><div class="stat"><span>Statewide initiative</span><b>8% of active voters, in 26 of 29 Senate districts</b></div>
+        <div class="stat"><span>Statewide referendum</span><b>8%, in 15 of 29 districts, within 40 days of the session</b></div>
+        <div class="stat"><span>City or county measure</span><b>7.5%–35% by size (land-use referendums 15%–40%)</b></div>
+        <p class="tiny muted" style="margin:8px 0 0">Read ${U.fmtDate(MS.UT.checked, "en", "long")}. For the 2026 ballot, 8% was 140,748 signatures.</p></div>
+      <p class="section-label">What has actually happened</p>
+      ${MEASURE_EXAMPLES.map((r) => `<div class="card example"><p style="margin:0">${esc(r.what)}</p><p class="small" style="margin:6px 0 0"><b>Lesson:</b> ${esc(r.lesson)}</p><p class="tiny muted" style="margin:6px 0 0">${esc(r.when)} · Source: <a href="${esc(r.source.url)}" target="_blank" rel="noopener noreferrer">${esc(r.source.title)}</a></p></div>`).join("")}
+      <p class="tiny muted" style="margin:8px">Examples are chosen to show how the process works, not to take a side on any measure.</p>`,
+    actions: st && st.meta.seenWelcome && !st.meta.example ? `<a class="btn" href="#/q/kind">Back to my campaign</a>` : `<a class="btn" href="#/q/kind" data-act="start">Get started</a><button type="button" class="btn quiet" data-act="example-measure">See a ballot-measure example</button>`
+  });
+
   /* ------------------------------------------------- what could you run for? */
   const OF = CIB.offices;
   const officeView = { level: "", care: -1 };
@@ -1088,7 +1257,7 @@
         ${care ? `<p class="small" style="margin:14px 8px 0">For <b>${esc(care[0].toLowerCase())}</b>, look at:</p>` : ""}
         ${groups.map(([label, list]) => `${label ? `<p class="section-label">${esc(label)}</p>` : ""}<div class="card flush list">${list.map(officeRow).join("")}</div>`).join("")}
         ${note("info", `Offices have different names, terms, pay and powers from place to place. ⚖️ marks things to check with your election office. Real examples are mostly from Utah, checked ${U.fmtDate(OF.CHECKED, "en", "long")}.`)}`,
-      actions: st && st.meta.seenWelcome && !st.meta.example ? `<a class="btn" href="#/q/office">Back to my office</a>` : `<a class="btn" href="#/q/name" data-act="start">Get started</a>`
+      actions: st && st.meta.seenWelcome && !st.meta.example ? `<a class="btn" href="#/q/office">Back to my office</a>` : `<a class="btn" href="#/q/kind" data-act="start">Get started</a>`
     };
   };
   SCREENS.office = (id) => {
@@ -1204,14 +1373,14 @@
     return {
       title: "Weekly numbers", back: ["run", "Run"], cls: "mid",
       html: `<h1>Weekly numbers</h1>
-        <p class="lede">${status.nowIdx < 0 ? `Door-knocking starts ${U.fmtDate(win.start, "en", "long")}.` : status.nowIdx >= win.n ? "The campaign is over." : `Week ${status.nowIdx + 1} of ${win.n}.`} Goals come from your win number, your plan and your budget.</p>
-        ${st.meta.example ? note("info", "Six fictional weeks for the Rivertown example.") : ""}
+        <p class="lede">${status.nowIdx < 0 ? `${isM() && MS.needsSignatures(st.cfg) ? "Signature gathering starts" : "Door-knocking starts"} ${U.fmtDate(win.start, "en", "long")}.` : status.nowIdx >= win.n ? "The campaign is over." : `Week ${status.nowIdx + 1} of ${win.n}.`} Goals come from your win number, your plan and your budget.</p>
+        ${st.meta.example ? note("info", isM() ? "Five fictional weeks of signature gathering for the Rivertown example." : "Six fictional weeks for the Rivertown example.") : ""}
         ${status.before ? note("warn", `${status.before} saved week${status.before > 1 ? "s are" : " is"} before the campaign start (${U.fmtDate(win.start, "en", "short")}) and not counted. Change the start date under “Goals” if they should count.`) : ""}
         ${pj ? `<div class="card"><h2>Against your win number</h2>
           ${pj.total != null ? `<div class="row" style="justify-content:space-between;font-weight:600;font-size:15px"><span>On pace for about</span><span>${U.int(pj.total)} of ${U.int(pj.win)} votes</span></div>
           <div class="bar2" role="img" aria-label="On pace for ${U.int(pj.total)} of ${U.int(pj.win)} votes"><div style="width:${pjPct}%;background:var(--blue)"></div><div style="width:${100 - pjPct}%;background:#F2A33A"></div></div>
           ${note(pj.short <= 0 ? "ok" : "warn", pj.short <= 0 ? "At this pace your conversations cover the gap." : `About ${U.int(pj.short)} votes short at this pace. That's about ${U.int(pj.short * st.strategy.field.convPerVote)} more conversations — roughly ${U.int((pj.short * st.strategy.field.convPerVote) / Math.max(0.05, status.contact || st.strategy.field.contactRate) / Math.max(1, win.n - last - 1))} more doors a week than now.`)}
-          <p class="tiny muted" style="margin:8px 0 0">Votes a candidate like you usually gets here (~${U.int(pj.base)}) plus one vote per ${st.strategy.field.convPerVote} conversations, if the rest of the campaign keeps this pace. A planning guess — supporters you've actually found are below.</p>`
+          <p class="tiny muted" style="margin:8px 0 0">Votes ${V().like} usually gets here (~${U.int(pj.base)}) plus one vote per ${st.strategy.field.convPerVote} conversations, if the rest of the campaign keeps this pace. A planning guess — supporters you've actually found are below.</p>`
           : `<p class="small">Conversations on pace: ${U.int(pj.conversations)} — about ${U.int(pj.added)} votes. Add a baseline on the <a href="#/how">plan settings</a> to compare with the win number (${U.int(pj.win)}).</p>`}</div>` : ""}
         ${status.notes.map((n) => note("warn", esc(n))).join("")}
         <div class="metrics">${metrics.map((m) => `<div class="card metric"><div class="row" style="justify-content:space-between;gap:8px;align-items:flex-start"><h2 style="margin:0">${m.label}</h2>${pill(m.verdict.key, m.verdict.label)}</div>
@@ -1222,13 +1391,13 @@
         <div class="card" style="margin-top:16px"><h2>Add a week's numbers</h2>
           <label class="lbl" for="wk-pick">Week of</label>
           <select id="wk-pick" class="field sm" data-act="wk-pick">${win.weeks.map((w, i) => `<option value="${w}"${w === dashView.week ? " selected" : ""}>${U.fmtDate(w, "en", "short")} – ${U.fmtDate(U.addDays(w, 6), "en", "short")} (week ${i + 1})${entered.has(w) ? " ✓" : ""}</option>`).join("")}</select>
-          <div class="two" style="margin-top:6px">${RN.METRICS.map((m) => `<div><label class="lbl" for="wk-${m.key}">${m.label}${m.key === "dollars" ? " ($)" : ""}</label><input class="field sm" id="wk-${m.key}" inputmode="${m.key === "dollars" ? "decimal" : "numeric"}" data-wk="${m.key}" value="${esc(val(m.key))}" autocomplete="off"></div>`).join("")}
+          <div class="two" style="margin-top:6px">${RN.metrics(st).map((m) => `<div><label class="lbl" for="wk-${m.key}">${m.label}${m.key === "dollars" ? " ($)" : ""}</label><input class="field sm" id="wk-${m.key}" inputmode="${m.key === "dollars" ? "decimal" : "numeric"}" data-wk="${m.key}" value="${esc(val(m.key))}" autocomplete="off"></div>`).join("")}
             <div><label class="lbl" for="wk-note">Note <span class="opt">(optional)</span></label><input class="field sm" id="wk-note" data-wk="note" value="${esc(val("note"))}" autocomplete="off"></div></div>
           <p class="hint">Numbers for that week only, not running totals. <b>Supporters found</b> = people who said they'll vote for you. Saving a week that's already there replaces it.</p>
           <button type="button" class="btn small" style="margin-top:10px" data-act="wk-save">${entered.has(dashView.week) ? "Update this week" : "Save this week"}</button></div>
 
-        ${(st.run.weeks || []).length ? `<div class="card"><h2>Weeks saved</h2><div class="scrollx" tabindex="0" role="region" aria-label="Weeks saved, scrollable table"><table class="data"><thead><tr><th>Week of</th>${RN.METRICS.map((m) => `<th>${m.short}</th>`).join("")}<th><span class="sr">Remove</span></th></tr></thead><tbody>
-          ${st.run.weeks.slice().sort((a, b) => a.week.localeCompare(b.week)).map((w) => `<tr><td>${U.fmtDate(w.week, "en", "short")}${w.note ? `<br><span class="tiny muted">${esc(w.note)}</span>` : ""}</td>${RN.METRICS.map((m) => `<td>${w[m.key] === "" || w[m.key] == null ? "—" : RN.fmt(m, U.num(w[m.key]))}</td>`).join("")}<td><button type="button" class="linkbtn" data-act="wk-del" data-arg="${w.week}" aria-label="Remove week of ${U.fmtDate(w.week, "en", "short")}">${I.trash({ s: 18 })}</button></td></tr>`).join("")}
+        ${(st.run.weeks || []).length ? `<div class="card"><h2>Weeks saved</h2><div class="scrollx" tabindex="0" role="region" aria-label="Weeks saved, scrollable table"><table class="data"><thead><tr><th>Week of</th>${RN.metrics(st).map((m) => `<th>${m.short}</th>`).join("")}<th><span class="sr">Remove</span></th></tr></thead><tbody>
+          ${st.run.weeks.slice().sort((a, b) => a.week.localeCompare(b.week)).map((w) => `<tr><td>${U.fmtDate(w.week, "en", "short")}${w.note ? `<br><span class="tiny muted">${esc(w.note)}</span>` : ""}</td>${RN.metrics(st).map((m) => `<td>${w[m.key] === "" || w[m.key] == null ? "—" : RN.fmt(m, U.num(w[m.key]))}</td>`).join("")}<td><button type="button" class="linkbtn" data-act="wk-del" data-arg="${w.week}" aria-label="Remove week of ${U.fmtDate(w.week, "en", "short")}">${I.trash({ s: 18 })}</button></td></tr>`).join("")}
           </tbody></table></div></div>` : ""}
 
         <p class="section-label">Working with a team</p>
@@ -1237,8 +1406,8 @@
           ${help("How to make the shared sheet", "<p>1. Download the blank sheet and open it in Google Sheets (File → Import) or Excel.<br>2. Share it with whoever reports numbers. One row per week; the week is the Monday it started (or any day in it).<br>3. Each Sunday: File → Download → Comma-separated values (.csv), then <b>Open a sheet</b> here. Weeks already saved are replaced by the sheet's numbers.<br>Columns can be in any order; the app looks for headings that mention week, doors, conversations, supporters, dollars and signups.</p>")}</div>
 
         <details class="card goals"><summary><b>Goals and start date</b> <span class="small muted">— change if you have better numbers</span></summary>
-          ${field({ bind: "run.start", label: "Campaign tracking starts", kind: "date", sm: true, hint: `Blank = when door-knocking starts (${U.fmtDate(win.start, "en", "short")}).` })}
-          <div class="two">${RN.METRICS.map((m) => `<div>${field({ bind: `run.goals.${m.key}`, label: `${m.label} goal`, im: "numeric", sm: true, ph: String(goals[m.key].auto), hint: esc(goals[m.key].why) })}</div>`).join("")}</div>
+          ${field({ bind: "run.start", label: "Campaign tracking starts", kind: "date", sm: true, hint: `Blank = when ${isM() && MS.needsSignatures(st.cfg) ? "signature gathering" : "door-knocking"} starts (${U.fmtDate(win.start, "en", "short")}).` })}
+          <div class="two">${RN.metrics(st).map((m) => `<div>${field({ bind: `run.goals.${m.key}`, label: `${m.label} goal`, im: "numeric", sm: true, ph: String(goals[m.key].auto), hint: esc(goals[m.key].why) })}</div>`).join("")}</div>
           <p class="hint">Blank = worked out for you (shown in gray). Doors and conversations change with your <a href="#/how">plan settings</a>; money with your <a href="#/q/budget">budget</a>.</p></details>`,
       actions: `<a class="btn" href="#/run">Back to Run</a>`
     };
@@ -1273,12 +1442,12 @@
           <div data-live="ab">${abLive()}</div></div>
 
         <div class="card"><h2>3 · A quick poll <span class="small muted">volunteer calls or texts · 2–3 weeks</span></h2>
-          <p class="small">Volunteers call or text voters in your target precincts. Half hear message A, half hear message B (alternate down the list), then everyone gets the same question: “Does that make you more likely to vote for ${esc(name() || "this candidate")}?”</p>
+          <p class="small">Volunteers call or text voters in your target precincts. Half hear message A, half hear message B (alternate down the list), then everyone gets the same question: “Does that make you more likely to ${isM() ? `vote ${MN().side} on ${esc(MN().short)}` : `vote for ${esc(name() || "this candidate")}`}?”</p>
           <div class="stat"><span>100 people answering</span><b>±${U.pct(RN.moe(100), 1)}</b></div>
           <div class="stat"><span>200 people</span><b>±${U.pct(RN.moe(200), 1)}</b></div>
           <div class="stat"><span>400 people</span><b>±${U.pct(RN.moe(400), 1)}</b></div>
           <p class="tiny muted">The margin of error for each number, 95% of the time. Comparing two halves of a poll needs a bigger difference than this — the app works it out below. A small poll finds big differences only.</p>
-          ${help("Poll script", `<p>“Hi, I'm a volunteer with ${esc(name() || "[candidate]")}'s campaign for ${esc(st.cfg.candidate.office || "[office]")}. Do you have one minute for three questions?”<br>1. “How likely are you to vote in the ${esc(st.cfg.candidate.office || "local")} election this ${U.fmtDate(st.cfg.election.election_day, "en", "long").split(" ")[0] || "fall"} — certain, probably, or not likely?”<br>2. Read message A or B (one sentence).<br>3. “Does that make you more likely or less likely to vote for ${esc(st.cfg.candidate.first_name || "them")}, or no difference?”<br>Write down: which message, and “more likely” yes/no. Thank them.</p><p>⚖️ Texting people who didn't give you their number can be limited by federal and state rules — use a texting tool built for campaigns and <a href="#/law">check the rules</a>.</p>`)}
+          ${help("Poll script", `<p>“Hi, I'm a volunteer with ${isM() ? esc(st.cfg.measure.committee || "[committee]") : `${esc(name() || "[candidate]")}'s campaign for ${esc(st.cfg.candidate.office || "[office]")}`}. Do you have one minute for three questions?”<br>1. “How likely are you to vote in the ${esc(isM() ? (st.cfg.candidate.jurisdiction || "local") : st.cfg.candidate.office || "local")} election this ${U.fmtDate(st.cfg.election.election_day, "en", "long").split(" ")[0] || "fall"} — certain, probably, or not likely?”<br>2. Read message A or B (one sentence).<br>3. “Does that make you more likely or less likely to ${isM() ? `vote ${MN().side} on ${esc(MN().short)}` : `vote for ${esc(st.cfg.candidate.first_name || "them")}`}, or no difference?”<br>Write down: which message, and “more likely” yes/no. Thank them.</p><p>⚖️ Texting people who didn't give you their number can be limited by federal and state rules — use a texting tool built for campaigns and <a href="#/law">check the rules</a>.</p>`)}
           <div class="two" style="margin-top:10px"><div>${field({ bind: "run.tests.poll.a.label", label: "Message A", sm: true, ph: sl[0] ? sl[0].text : "" })}</div><div>${field({ bind: "run.tests.poll.b.label", label: "Message B", sm: true, ph: sl[1] ? sl[1].text : "" })}</div>
             <div>${io("run.tests.poll.a.n", "A: people asked")}</div><div>${io("run.tests.poll.b.n", "B: people asked")}</div>
             <div>${io("run.tests.poll.a.yes", "A: “more likely”")}</div><div>${io("run.tests.poll.b.yes", "B: “more likely”")}</div></div>
@@ -1323,7 +1492,7 @@
       title: "Check the rules", back: ["run", "Run"], cls: "mid",
       html: `<h1>Check the rules</h1><p class="lede">${P.done} of ${P.total} answered. Election rules change by state, county and city. Ask your election office (it's free) or an election lawyer, and mark each one.</p>
         <div class="progress green" role="progressbar" aria-valuenow="${P.done}" aria-valuemin="0" aria-valuemax="${P.total}" aria-label="Rules answered"><div style="width:${(P.done / P.total) * 100}%"></div></div>
-        ${S ? note("info", `<b>What we found for ${esc(S.name)}</b> is under each question, with where it comes from (read ${U.fmtDate(S.checked, "en", "long")}). It's a head start, not legal advice — laws change, and ${esc(office || "your city or county")} may add its own rules.`)
+        ${S ? note("info", `<b>What we found for ${esc(S.name)}</b> is under each question, with where it comes from (read ${U.fmtDate(isM() && S.checkedMeasures ? S.checkedMeasures : S.checked, "en", "long")}). It's a head start, not legal advice — laws change, and ${esc(office || "your city or county")} may add its own rules.`)
           : note("warn", `We haven't collected ${esc(st.cfg.place.state || "your state")}'s rules yet, so each question is for your election office. <a href="#/q/where">Set your state</a>`)}
         ${st.cfg.election.election_office ? `<p class="small" style="margin:12px 8px 0">Your election office: <b>${esc(st.cfg.election.election_office)}</b>${st.cfg.election.election_office_phone ? ` · <a href="tel:${esc(st.cfg.election.election_office_phone)}">${esc(st.cfg.election.election_office_phone)}</a>` : ""}</p>` : ""}
         ${Object.entries(LW.GROUPS).map(([g, label]) => {
@@ -1369,7 +1538,7 @@
           <div data-live="em">${emLive()}</div></div>
 
         ${q.qr.length ? `<p class="section-label">QR codes — scanned from a printed proof</p>
-        <div class="card flush list">${q.qr.map((p) => checkbox(`run.quality.qr.${p.id}`, esc(R.pieceName(p).replace("{first}", st.cfg.candidate.first_name || "you")), `Opens ${esc(R.utmUrl(base || "", p.qr_path, p.utm).replace(/^https?:\/\//, "") || p.qr_path)}`)).join("")}</div>
+        <div class="card flush list">${q.qr.map((p) => checkbox(`run.quality.qr.${p.id}`, esc(pieceLabel(p)), `Opens ${esc(R.utmUrl(base || "", p.qr_path, p.utm).replace(/^https?:\/\//, "") || p.qr_path)}`)).join("")}</div>
         <p class="tiny muted" style="margin:6px 8px 0">Print a PROOF copy at actual size and scan each code with two different phones from arm's length. All checked = “QR codes scanned” is done on <a href="#/checklist">Before you print</a>.</p>` : ""}`,
       live: { lh: lhLive, em: emLive },
       actions: `<a class="btn" href="#/run">Back to Run</a>`
@@ -1403,12 +1572,12 @@
     const [nm, ...rest] = h.split("/");
     return { name: nm || "", arg: rest.join("/") };
   };
-  const GROUP = { oe: "plan", plan: "plan", how: "plan", message: "message", box: "message", slogans: "message", materials: "materials", piece: "materials", colors: "materials", website: "materials", social: "materials", emails: "materials", spanish: "materials", checklist: "launch", run: "run", dash: "run", test: "run", law: "run", quality: "run", offices: "", office: "" };
+  const GROUP = { oe: "plan", plan: "plan", how: "plan", message: "message", box: "message", slogans: "message", materials: "materials", piece: "materials", colors: "materials", website: "materials", social: "materials", emails: "materials", spanish: "materials", checklist: "launch", run: "run", dash: "run", test: "run", law: "run", quality: "run", offices: "", office: "", sigs: "plan", measures: "" };
   let live = {}, after = null, lastRoute = "";
 
   // Going from a review screen (checklist, a material, the plan) to fix something remembers where you were,
   // so the fix screen can offer a button straight back.
-  const HUBS = ["checklist", "materials", "piece", "plan", "website", "social", "emails", "spanish", "how", "run", "dash", "test", "law", "quality"];
+  const HUBS = ["sigs", "checklist", "materials", "piece", "plan", "website", "social", "emails", "spanish", "how", "run", "dash", "test", "law", "quality"];
   const EDITS = ["q", "box", "message", "slogans", "colors", "oe"];
   let returnTo = "";
   const trackReturn = () => {
@@ -1418,13 +1587,14 @@
   };
   const returnLabel = () => {
     const [nm, ...rest] = returnTo.split("/"), arg = rest.join("/");
-    if (nm === "piece") { const p = st.cfg.pieces.find((x) => x.id === arg); return p ? R.pieceName(p).replace("{first}", st.cfg.candidate.first_name || "you") : "your materials"; }
-    return { run: "Run", dash: "Weekly numbers", test: "Test your message", law: "Check the rules", quality: "Quality checks", checklist: "Before you print", materials: "Your materials", plan: "Your plan", how: "How we worked this out", website: "Your website", social: "Social & ads", emails: "Emails", spanish: "Spanish text" }[nm] || "where you were";
+    if (nm === "piece") { const p = st.cfg.pieces.find((x) => x.id === arg); return p ? pieceLabel(p) : "your materials"; }
+    return { sigs: "Signatures", run: "Run", dash: "Weekly numbers", test: "Test your message", law: "Check the rules", quality: "Quality checks", checklist: "Before you print", materials: "Your materials", plan: "Your plan", how: "How we worked this out", website: "Your website", social: "Social & ads", emails: "Emails", spanish: "Spanish text" }[nm] || "where you were";
   };
 
   const render = (keepScroll) => {
+    if (st) syncQuads();
     let { name: nm, arg } = route();
-    if (!st) { if (nm && !["q", "offices", "office"].includes(nm)) nm = ""; }
+    if (!st) { if (nm && !["q", "offices", "office", "measures"].includes(nm)) nm = ""; }
     if (!nm) nm = st && st.meta.seenWelcome ? "home" : "welcome";
     if (!st && nm !== "welcome") { st = ST.blank(); }
     const fn = SCREENS[nm] || SCREENS.home;
@@ -1439,7 +1609,7 @@
     const focusId = keepScroll && document.activeElement ? document.activeElement.id : null;
     const bar = document.getElementById("bar"), main = document.getElementById("main");
     const g = GROUP[nm] || (nm === "q" ? (["bio", "issues", "photo"].includes(arg) ? "message" : ["web", "signup", "disclaimer"].includes(arg) ? "materials" : "plan") : "");
-    bar.innerHTML = scr.bare ? "" : `<div class="bar-inner"><div class="bar-left">${scr.back ? backLink(scr.back[0], scr.back[1]) : ""}<a class="brandmark" href="#/home"><span class="logo">${I.house({ s: 18, w: 2.2 })}</span><span>${esc(name() ? `${name()} for ${st.cfg.candidate.office || "office"}` : "Campaign-in-a-Box")}</span></a></div>
+    bar.innerHTML = scr.bare ? "" : `<div class="bar-inner"><div class="bar-left">${scr.back ? backLink(scr.back[0], scr.back[1]) : ""}<a class="brandmark" href="#/home"><span class="logo">${I.house({ s: 18, w: 2.2 })}</span><span>${esc(name() ? (isM() ? name() : `${name()} for ${st.cfg.candidate.office || "office"}`) : "Campaign-in-a-Box")}</span></a></div>
       <div class="bar-title">${esc(scr.title || "")}</div>
       <nav class="segs" aria-label="Steps">${[["plan", "Plan"], ["message", "Message"], ["materials", "Materials"], ["checklist", "Launch"], ["run", "Run"]].map(([h, l]) => `<a href="#/${h}"${g === (h === "checklist" ? "launch" : h) ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
       <div class="bar-right"><span class="saved wide-only" data-saved>${savedText()}</span>${scr.right || ""}</div></div>`;
@@ -1495,7 +1665,7 @@
     }
     setP(el.dataset.bind, v);
     if (/^run\.quality\.qr\./.test(el.dataset.bind)) syncChecks();
-    if (/^cfg\.place\.|^cfg\.candidate\.office$/.test(el.dataset.bind) && st.cfg.place.state) st.cfg.candidate.jurisdiction = PL.jurisdiction(st.cfg.place, st.cfg.candidate.office);
+    if (/^cfg\.place\.|^cfg\.candidate\.office$/.test(el.dataset.bind) && st.cfg.place.state) st.cfg.candidate.jurisdiction = PL.jurisdiction(st.cfg.place, officeProxy());
     if (st.meta.example && !/^cfg\.brand|^strategy\.(thresholds|margin|turnoutOverride)|^cfg\.pieces/.test(el.dataset.bind)) st.meta.exampleEdited = true;
     ST.normalize(st);
     save();
@@ -1554,7 +1724,7 @@
         if (k === "note") e.note = el.value.trim();
         else { const n = U.num(String(el.value).replace(/[$,\s]/g, "")); e[k] = n == null ? "" : Math.max(0, n); }
       });
-      if (RN.METRICS.every((m) => e[m.key] === "")) { toast("Type at least one number first"); return; }
+      if (RN.ALL.every((m) => e[m.key] === "" || e[m.key] == null)) { toast("Type at least one number first"); return; }
       st.run.weeks = RN.merge(st.run.weeks, [e]);
       const win = RN.window(st), i = win ? win.weeks.indexOf(dashView.week) : -1;
       if (win && i >= 0 && i < win.n - 1) dashView.week = win.weeks[i + 1];
@@ -1571,7 +1741,7 @@
       const f = el.files && el.files[0]; if (!f) return;
       const r = RN.parseCsv(await f.text());
       el.value = "";
-      const filled = r.weeks.filter((w) => RN.METRICS.some((m) => w[m.key] !== ""));
+      const filled = r.weeks.filter((w) => RN.ALL.some((m) => w[m.key] !== ""));
       if (!filled.length) { toast(r.problems[0] || "No numbers found in that file", 6000); return; }
       st.run.weeks = RN.merge(st.run.weeks, filled);
       save(true); render(true);
@@ -1594,6 +1764,23 @@
     },
     "law-doc": () => O.download(new Blob([LW.document(st)], { type: "text/html" }), `${fileBase()}-rules-to-confirm.html`),
     start: () => { if (!st) st = ST.blank(); st.meta.seenWelcome = true; save(true); KP.requestPersist(); },
+    "example-measure": () => {
+      if (st && !st.meta.example && (st.cfg.candidate.first_name || st.cfg.measure.short) && !confirm("Load the fictional ballot-measure example? It replaces the campaign on this device. Download a backup first if you want to keep yours.")) return;
+      st = ST.exampleMeasure(); save(true); location.hash = "#/home"; render();
+      toast("Loaded the Rivertown ballot-measure example");
+    },
+    kind: (v) => {
+      st.cfg.kind = v === "measure" ? "measure" : "candidate";
+      if (st.cfg.kind === "measure") st.strategy.raceType = "two";
+      ST.normalize(st); save(true); render(true);
+    },
+    "m-class": (a, el) => { st.cfg.measure.utClass = el.value; save(true); refreshLive(true); },
+    "m-set": (arg) => {
+      const [k, v] = arg.split("|");
+      st.cfg.measure[k] = v;
+      if (k === "level" && st.cfg.place.state) st.cfg.candidate.jurisdiction = PL.jurisdiction(st.cfg.place, officeProxy());
+      ST.normalize(st); save(true); render(true);
+    },
     example: () => {
       if (st && !st.meta.example && st.cfg.candidate.first_name && !confirm("Load the fictional example? It replaces the campaign on this device. Download a backup first if you want to keep yours.")) return;
       st = ST.example(); ST.normalize(st); save(true); location.hash = "#/home"; render();
@@ -1601,7 +1788,7 @@
     },
     new: () => {
       if (!confirm("Start your own campaign? This clears the example from this device.")) return;
-      st = ST.blank(); st.meta.seenWelcome = true; save(true); location.hash = "#/q/name";
+      st = ST.blank(); st.meta.seenWelcome = true; save(true); location.hash = "#/q/kind";
     },
     wipe: () => {
       if (!confirm("Delete everything on this device? This can't be undone.")) return;
@@ -1797,7 +1984,7 @@
     "dl-all": () => { if (!gate()) return; busy("Making everything", downloadEverything); }
   };
   const placeChanged = () => {
-    st.cfg.candidate.jurisdiction = PL.jurisdiction(st.cfg.place, st.cfg.candidate.office);
+    st.cfg.candidate.jurisdiction = PL.jurisdiction(st.cfg.place, officeProxy());
     save();
   };
   const act = (name, arg, el, e) => { const f = ACT[name]; if (f) f(arg, el, e); };

@@ -11,16 +11,24 @@
 
   // Questions. `when(st, use)` decides whether this campaign needs to ask it; `check` ties an answer to
   // the "Before you print" checklist (confirming here confirms there).
-  LW.GROUPS = { running: "Running", money: "Money", materials: "Materials", signs: "Yard signs", voting: "Voting dates and Election Day", data: "Voter lists" };
+  LW.GROUPS = { ballot: "Getting on the ballot", running: "Running", money: "Money", materials: "Materials", signs: "Yard signs", voting: "Voting dates and Election Day", data: "Voter lists" };
   LW.ITEMS = [
-    { key: "filing", group: "running", q: "When is the filing period, where do I file, and is there a fee or petition?", why: "Miss it and you're not on the ballot." },
-    { key: "qualify", group: "running", q: "What are the residency and other qualifications for this office? Can I keep my current job if I win?", why: "Opponents check this." },
-    { key: "method", group: "running", q: "How is this race decided — most votes, a majority with a runoff, ranked choice, or several seats at once? Is there a primary?", why: "It changes the win number." },
-    { key: "committee", group: "money", q: "Do I need a committee, a treasurer or a separate bank account? When must I register it?", why: "Usually before you raise or spend money." },
-    { key: "limits", group: "money", q: "Are there limits on how much one person or business can give? Anyone who can't give (corporations, unions, out-of-state)?", why: "Shown on your donate page." },
-    { key: "reports", group: "money", q: "When are finance reports due, and what must each one list? What happens if one is late?", why: "Goes on your calendar." },
-    { key: "anonymous", group: "money", q: "Is there a cap on cash or anonymous donations? Do I need donors' employer and occupation?", why: "Your donate and volunteer forms collect this." },
-    { key: "personal", group: "money", q: "What counts as personal use of campaign money? Can I pay myself, family, or for childcare?", why: "Common complaint against first-time candidates." },
+    { key: "m-apply", only: "measure", group: "ballot", q: "What does the application need (sponsors, the law's text, notarized signatures), who reviews it, and how long does review take?", why: "Nothing can be collected until it's approved." },
+    { key: "m-sigs", only: "measure", group: "ballot", sigs: true, q: "Exactly how many valid signatures do we need, how must they be spread across the district, and when are they due?", why: "On your Signatures screen." },
+    { key: "m-circulate", only: "measure", group: "ballot", sigs: true, q: "Who may collect signatures? Can we pay them, and how? How are packets turned in?", why: "Mistakes here throw out whole packets." },
+    { key: "m-removal", only: "measure", group: "ballot", sigs: true, q: "Can signers take their signature back, how, and for how long?", why: "Decides how big a cushion you need." },
+    { key: "m-committee", only: "measure", group: "money", q: "When must our ballot-measure committee register, what must it report, and when? Any limits on who can give?", why: "Usually once you raise or spend a small amount." },
+    { key: "m-arguments", only: "measure", group: "voting", q: "Can we write an argument for the official voter guide? Word limits and deadlines?", why: "Free space in front of every voter." },
+    { key: "m-public", only: "measure", group: "materials", q: "Can city, county or school staff, buildings or email be used to campaign on this measure?", why: "Usually not — and supporters inside government often ask." },
+    { key: "m-after", only: "measure", group: "voting", q: "If it passes, when does it take effect, and can the council, commission or legislature change it afterward?", why: "Know before you promise anything." },
+    { key: "filing", only: "candidate", group: "running", q: "When is the filing period, where do I file, and is there a fee or petition?", why: "Miss it and you're not on the ballot." },
+    { key: "qualify", only: "candidate", group: "running", q: "What are the residency and other qualifications for this office? Can I keep my current job if I win?", why: "Opponents check this." },
+    { key: "method", only: "candidate", group: "running", q: "How is this race decided — most votes, a majority with a runoff, ranked choice, or several seats at once? Is there a primary?", why: "It changes the win number." },
+    { key: "committee", only: "candidate", group: "money", q: "Do I need a committee, a treasurer or a separate bank account? When must I register it?", why: "Usually before you raise or spend money." },
+    { key: "limits", only: "candidate", group: "money", q: "Are there limits on how much one person or business can give? Anyone who can't give (corporations, unions, out-of-state)?", why: "Shown on your donate page." },
+    { key: "reports", only: "candidate", group: "money", q: "When are finance reports due, and what must each one list? What happens if one is late?", why: "Goes on your calendar." },
+    { key: "anonymous", only: "candidate", group: "money", q: "Is there a cap on cash or anonymous donations? Do I need donors' employer and occupation?", why: "Your donate and volunteer forms collect this." },
+    { key: "personal", only: "candidate", group: "money", q: "What counts as personal use of campaign money? Can I pay myself, family, or for childcare?", why: "Common complaint against first-time candidates." },
     { key: "disclaimer", group: "materials", check: "disclaimer", q: "What exact “Paid for by” wording do I need? Committee name, treasurer, address? Minimum size? A box?", why: "Printed on every piece." },
     { key: "exempt", group: "materials", q: "Which items don't need the “Paid for by” line (small signs, buttons, pens, small online ads)?", why: "Decides what goes on the yard sign." },
     { key: "online", group: "materials", when: (st, u) => u.ads || u.social, q: "Does the line have to be inside online ads and social graphics, or can it be on the page they link to? Do I report online ad spending separately?", why: "You have ads and social posts." },
@@ -40,7 +48,7 @@
   const UT_CODE = (t, c, s) => `https://le.utah.gov/xcode/Title${t}/Chapter${c}/${s}.html`;
   LW.STATES = {
     UT: {
-      name: "Utah", checked: "2026-11-08",
+      name: "Utah", checked: "2026-11-08", checkedMeasures: "2026-11-25",
       sources: {
         disclaimer: { title: "Utah Code 20A-11-901, political advertisements", url: UT_CODE("20A", "11", "20A-11-S901") },
         hb33: { title: "H.B. 33 (2026), Political Signs Amendments", url: "https://le.utah.gov/~2026/bills/static/HB0033.html" },
@@ -50,9 +58,25 @@
         hb300: { title: "H.B. 300 (2025), election amendments (mail ballots)", url: "https://le.utah.gov/~2025/bills/static/HB0300.html" },
         voterdata: { title: "vote.utah.gov — voter registration and election data", url: "https://vote.utah.gov/obtain-voter-registration-or-election-data/" },
         limits: { title: "Ballotpedia — campaign finance requirements in Utah", url: "https://ballotpedia.org/Campaign_finance_requirements_in_Utah" },
-        votegov: { title: "vote.utah.gov — Utah's election office", url: "https://vote.utah.gov/" }
+        votegov: { title: "vote.utah.gov — Utah's election office", url: "https://vote.utah.gov/" },
+        mState: { title: "vote.utah.gov — instructions for a statewide initiative", url: "https://vote.utah.gov/instructions-for-a-statewide-initiative/" },
+        mLocal: { title: "vote.utah.gov — instructions for a local initiative", url: "https://vote.utah.gov/instructions-for-a-local-initiative/" },
+        mLocalRefSteps: { title: "vote.utah.gov — instructions for a local referendum", url: "https://vote.utah.gov/instructions-for-a-local-referendum" },
+        mSigs: { title: "Ballotpedia — signature requirements for ballot measures in Utah", url: "https://ballotpedia.org/Signature_requirements_for_ballot_measures_in_Utah" },
+        mLocalLaw: { title: "Utah Code 20A-7-501, local initiatives", url: "https://codes.findlaw.com/ut/title-20a-election-code/ut-code-sect-20a-7-501/" },
+        mLocalRef: { title: "vote.utah.gov — local referendum signature requirements", url: "https://vote.utah.gov/wp-content/uploads/2019/05/Local-Referendum-Signature-Requirements.pdf" },
+        mRemoval: { title: "Ballotpedia News — Prop 4 repeal initiative misses ballot after withdrawals", url: "https://news.ballotpedia.org/2026/03/28/utah-redistricting-initiative-to-repeal-proposition-4-will-not-be-on-the-2026-ballot-after-enough-voters-withdraw-their-signatures/" },
+        mFinance: { title: "Ballotpedia — campaign finance requirements for Utah ballot measures", url: "https://ballotpedia.org/Campaign_finance_requirements_for_Utah_ballot_measures" },
+        mAmendB: { title: "KUER — 2026 results, Amendment B", url: "https://www.kuer.org/politics-government/2026-11-03/election-2026-utah-results-amendment-b-fails-amendment-a" }
       },
       answers: {
+        "m-apply": { text: "City or county: at least five sponsors file with the clerk, with notarized signatures and the law's text. Within about 20 days the government estimates the cost and decides whether it can go to voters (you can appeal a rejection in court within 10 days). Statewide: file with the Lieutenant Governor; the Legislative Fiscal Analyst has 25 days for a cost estimate; then you hold seven public hearings around the state before collecting.", cite: ["mLocal", "mState"] },
+        "m-sigs": { text: "Statewide initiatives need 8% of active voters in 26 of 29 Senate districts (2026 ballot: 140,748), due by the earlier of 316 days after filing or February 15 of the election year. Statewide referendums: 8% in 15 of 29 districts, within 40 days after the session. City and county measures: 7.5%–35% of active voters by size (land-use referendums 15%–40%), in 75% of voter participation areas for larger places. Local initiatives are due by the earlier of 316 days after filing or April 15; local referendums within 45 days of getting the petition.", cite: ["mSigs", "mLocalLaw", "mLocalRef"] },
+        "m-circulate": { text: "Only handwritten signatures from registered voters on official pages. Circulators must be 18 or older and can't sign their own packet. Paid circulators must be paid by the hour, not by the signature. Statewide packets go to the county clerk within 30 days of their first signature.", cite: ["mState", "mLocalRefSteps"] },
+        "m-removal": { text: "Signers can ask the county clerk to remove their signature after packets are turned in (statewide: while names are posted, 45 days for packets received after December 1, 2025; local initiatives: 90 days). In 2026 a law stopped counting removal forms mailed with prepaid postage after March 7. That year about 9,000 removals kept a statewide initiative off the ballot.", cite: ["mState", "mLocal", "mRemoval"] },
+        "m-committee": { text: "A political issues committee registers within 7 days of raising or spending $750 and files reports before the primary, on September 30, before the general election and at year end. No limits on contributions; anonymous cash over $50 can't be spent.", cite: ["mFinance"] },
+        "m-arguments": { text: "Yes. Statewide (2026 schedule): notice of intent before July 1, a 500-word argument by July 10, 250-word rebuttals by July 30. City and county: a 500-word argument early in the process and a 250-word rebuttal 45 days before the election.", cite: ["mState", "mLocal"] },
+        "m-after": { text: "A local law takes effect 5 days after it's proclaimed, unless it says otherwise. Whether the Legislature can change a voter-approved statewide initiative is being decided in court; in 2026 voters also rejected a 60% vote requirement for tax-raising initiatives.", cite: ["mLocal", "mAmendB"] },
         filing: { text: "City and town offices: file a declaration of candidacy with the city recorder in early June of the election year (odd years) — the recorder posts the exact days. County and state offices file with the county clerk or the Lieutenant Governor on different dates.", cite: ["filing"], local: true },
         limits: { text: "State law sets no contribution limits for state candidates. Some cities and counties set their own — ask your city recorder or county clerk.", cite: ["limits"], local: true },
         reports: { text: "City and town candidates: reports are due 7 days before the primary, 28 and 7 days before the general election, and 30 days after it (also 30 days after the primary if you're eliminated). Itemize every contribution and expense unless both stay at $500 or less. Reports are posted online. A late report brings a fine, and filing the last report before the election more than a day late can remove you from the ballot.", cite: ["muni"] },
@@ -82,7 +106,9 @@
   // The checklist for this campaign: items with this state's answer (if any) and the saved status.
   LW.items = (st) => {
     const u = LW.uses(st), S = LW.state(st), saved = (st.run && st.run.law) || {};
-    return LW.ITEMS.filter((it) => !it.when || it.when(st, u)).map((it) => {
+    const kind = st.cfg.kind === "measure" ? "measure" : "candidate";
+    const sigs = CIB.measure && CIB.measure.needsSignatures(st.cfg);
+    return LW.ITEMS.filter((it) => (!it.only || it.only === kind) && (!it.sigs || sigs) && (!it.when || it.when(st, u))).map((it) => {
       const a = S && S.answers[it.key];
       const rec = saved[it.key] || {};
       const linked = it.check && st.checks[it.check];
@@ -104,14 +130,14 @@
         <p class="status">Status: ${st8[i.status]}${i.note ? ` — ${esc(i.note)}` : ""}</p><div class="line">Answer:</div></div>`).join("");
     }).join("");
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rules to confirm — ${esc(c.full_name || "campaign")}</title>
+<title>Rules to confirm — ${esc(st.cfg.kind === "measure" ? CIB.measure.names(st.cfg).full : c.full_name || "campaign")}</title>
 <style>body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:760px;margin:32px auto;padding:0 20px}
 h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 8px;border-bottom:2px solid #111;padding-bottom:4px}.meta{color:#444;margin:0 0 16px}
 .q{border:1px solid #bbb;border-radius:8px;padding:10px 14px;margin:10px 0;break-inside:avoid}.ask{margin:0 0 6px}.found{margin:0 0 6px;font-size:14px}
 .found span:first-child{font-weight:600}.src{font-size:12px;color:#444;word-break:break-all}.status{font-size:13px;margin:0 0 6px}.line{border-bottom:1px solid #888;height:44px;font-size:12px;color:#666}
 .note{background:#f4f4f4;padding:10px 14px;border-radius:8px;font-size:14px}@media print{body{margin:0}}</style></head><body>
 <h1>Rules to confirm before we print, raise money and campaign</h1>
-<p class="meta">${esc(c.full_name || "Candidate")} · ${esc([c.office, c.district].filter(Boolean).join(", ") || "office")} · ${esc(where)}<br>Prepared ${esc(U.fmtDate(U.today(), "en", "long"))}${S ? ` · State answers read ${esc(U.fmtDate(S.checked, "en", "long"))}` : ""}</p>
+<p class="meta">${st.cfg.kind === "measure" ? `${esc(CIB.measure.names(st.cfg).full)} · ${esc(CIB.measure.names(st.cfg).title)}` : `${esc(c.full_name || "Candidate")} · ${esc([c.office, c.district].filter(Boolean).join(", ") || "office")}`} · ${esc(where)}<br>Prepared ${esc(U.fmtDate(U.today(), "en", "long"))}${S ? ` · State answers read ${esc(U.fmtDate(st.cfg.kind === "measure" && S.checkedMeasures ? S.checkedMeasures : S.checked, "en", "long"))}` : ""}</p>
 <p class="note">For review by the election office or an election lawyer. “What we found” comes from the sources listed and may be out of date or incomplete — it is not legal advice. Please correct anything that's wrong or missing for this office and place.</p>
 ${groups}
 <p class="note">Made with Campaign-in-a-Box (free, open source). Nothing in this checklist was sent anywhere.</p></body></html>`;

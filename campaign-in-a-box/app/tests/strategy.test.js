@@ -166,7 +166,7 @@ for (const f of ["js/utahresults.js", "js/xlsx.js"]) vm.runInContext(fs.readFile
   assert.strictEqual(back.weeks[4].note, "Rain on Saturday");
   const sheet = RN.parseCsv("Date,Doors knocked,Talked to,Supporters IDed,$ Raised,Email sign-ups\n8/17/2027,700,200,30,\"$2,500\",25\nnot a date,1,1,1,1,1\n");
   assert.strictEqual(sheet.weeks.length, 1);
-  assert.strictEqual(JSON.stringify(sheet.weeks[0]), JSON.stringify({ week: "2027-08-17", note: "", doors: 700, conversations: 200, ids: 30, dollars: 2500, list: 25 }));
+  assert.strictEqual(JSON.stringify(sheet.weeks[0]), JSON.stringify({ week: "2027-08-17", note: "", signatures: "", doors: 700, conversations: 200, ids: 30, dollars: 2500, list: 25 }));
   assert.strictEqual(sheet.problems.length, 1);
   const merged = RN.merge(ex.run.weeks, sheet.weeks);
   assert.strictEqual(merged.length, 6, "same week replaced");
@@ -231,4 +231,77 @@ for (const f of ["js/utahresults.js", "js/xlsx.js"]) vm.runInContext(fs.readFile
   // The ballot name of each office leads back to the same entry.
   for (const o of OF.LIST) assert.strictEqual(m(o.ballot), o.id, "ballot name matches " + o.id);
   console.log(`Office guide checks passed (${OF.LIST.length} offices, ${OF.LIST.reduce((a, o) => a + o.real.length, 0)} sourced examples).`);
+}
+
+// Ballot measures: Utah signature rules, deadlines, the example campaign, signature tracking and the rules checklist.
+{
+  const MS = CIB.measure, RN = CIB.run, LW = CIB.law;
+  const st = CIB.state.blank();
+  st.cfg.kind = "measure"; st.cfg.place.state = "UT"; st.cfg.election.election_day = "2027-11-02";
+  Object.assign(st.cfg.measure, { type: "initiative", level: "city", utClass: "4", active_voters: "12400", filed: "2027-01-15" });
+  let G = MS.signatures(st);
+  assert.strictEqual(G.needed, Math.ceil(12400 * 0.115), "fourth-class city initiative: 11.5%");
+  assert.strictEqual(G.goal, Math.ceil(G.needed * 1.3));
+  assert.strictEqual(G.deadline.date, "2027-04-15", "local initiative: April 15 cap beats 316 days");
+  assert.ok(/75%/.test(G.rule.spread));
+  st.cfg.measure.filed = "2026-06-01";
+  assert.strictEqual(MS.signatures(st).deadline.date, "2027-04-13", "316 days after filing when that's earlier");
+  st.cfg.measure.utClass = "town"; st.cfg.measure.active_voters = "600";
+  assert.strictEqual(MS.signatures(st).needed, 210, "towns: 35%"); assert.strictEqual(MS.rule(st.cfg).spread, "");
+  Object.assign(st.cfg.measure, { type: "referendum", utClass: "2", landUse: true, active_voters: "50000", law_passed: "2027-03-02" });
+  G = MS.signatures(st);
+  assert.strictEqual(G.needed, 8000, "second-class city land-use referendum: 16%");
+  assert.ok(G.deadline.estimate); assert.strictEqual(G.deadline.date, "2027-05-18");
+  st.cfg.measure.petition_received = "2027-03-20";
+  assert.strictEqual(MS.signatures(st).deadline.date, "2027-05-04", "45 days after the petition");
+  st.cfg.measure.landUse = false;
+  assert.strictEqual(MS.signatures(st).needed, 4125, "other referendums: 8.25%");
+  Object.assign(st.cfg.measure, { level: "county", utClass: "6", active_voters: "2000" });
+  assert.strictEqual(MS.signatures(st).needed, 700, "sixth-class county: 35%");
+  Object.assign(st.cfg.measure, { level: "state", session_end: "2027-03-05", active_voters: "" });
+  G = MS.signatures(st);
+  assert.strictEqual(G.deadline.date, "2027-04-14", "statewide referendum: 40 days after the session");
+  assert.ok(/15 of Utah's 29/.test(G.rule.spread)); assert.strictEqual(G.needed, null, "no fixed count outside 2026");
+  st.cfg.election.election_day = "2026-11-03"; st.cfg.measure.type = "initiative"; st.cfg.measure.filed = "2025-06-01";
+  G = MS.signatures(st);
+  assert.strictEqual(G.needed, 140748); assert.ok(/26 of Utah's 29/.test(G.rule.spread));
+  assert.strictEqual(G.deadline.date, "2026-02-15", "statewide initiative: February 15 cap");
+  st.cfg.measure.sig_deadline = "2026-01-31";
+  assert.strictEqual(MS.signatures(st).deadline.date, "2026-01-31", "a typed date wins");
+  st.cfg.place.state = "OR"; st.cfg.measure.sig_deadline = "";
+  assert.strictEqual(MS.rule(st.cfg), null); assert.strictEqual(MS.deadline(st.cfg).date, "", "other states: typed in");
+  st.cfg.measure.side = "no";
+  assert.ok(!MS.needsSignatures(st.cfg), "opponents don't gather signatures");
+
+  // The example: a fictional Rivertown initiative.
+  const ex = CIB.state.exampleMeasure();
+  assert.strictEqual(ex.cfg.kind, "measure");
+  assert.strictEqual(ex.cfg.disclaimer.autoText, "Paid for by Yes on Prop 1 — Neighbors for Mill Creek");
+  assert.ok(CIB.strategy.calendar(ex.cfg).some((m) => m.label === "Signatures due"));
+  assert.ok(!CIB.strategy.calendar(ex.cfg).some((m) => m.key === "filing_deadline"), "no candidate filing deadline");
+  assert.strictEqual(CIB.strategy.result(ex).summary.winNumber, 2728, "same majority math");
+  const goals = RN.goals(ex), Gx = MS.signatures(ex);
+  assert.strictEqual(goals.signatures.value, Gx.goal);
+  assert.strictEqual(RN.metrics(ex)[0].key, "signatures");
+  assert.strictEqual(RN.window(ex).start, ex.cfg.measure.filed, "tracking starts with the petition");
+  const sx = RN.status(ex), sig = sx.metrics.find((m) => m.key === "signatures");
+  assert.strictEqual(sig.actual, 1010);
+  assert.ok(sig.target > 0 && sig.target < Gx.goal);
+  assert.strictEqual(Gx.collected, 1010);
+  const csv = RN.parseCsv("Week,Signatures collected,Email signups\n2027-02-01,120,4\n");
+  assert.strictEqual(csv.weeks[0].signatures, 120); assert.strictEqual(csv.weeks[0].list, 4);
+  // Rules: measure questions in, candidate-only questions out.
+  const keys = LW.items(ex).map((i) => i.key);
+  assert.ok(keys.includes("m-sigs") && keys.includes("m-removal") && keys.includes("disclaimer"));
+  assert.ok(!keys.includes("filing") && !keys.includes("personal") && !keys.includes("limits"));
+  assert.ok(LW.items(ex).filter((i) => /^m-/.test(i.key) && i.key !== "m-public").every((i) => i.answer && i.sources.length && i.sources.every((s) => s && /^https:\/\//.test(s.url))), "every Utah measure answer is sourced");
+  ex.cfg.measure.side = "no";
+  assert.ok(!LW.items(ex).some((i) => i.key === "m-sigs"), "no signature questions for opponents");
+  assert.ok(!RN.metrics(ex).some((m) => m.key === "signatures"));
+  ex.cfg.measure.side = "yes";
+  // A candidate campaign is unchanged.
+  const cand = CIB.state.example();
+  assert.ok(!LW.items(cand).some((i) => /^m-/.test(i.key)));
+  assert.strictEqual(RN.metrics(cand).length, 5);
+  console.log("Ballot measure checks passed (Utah rules, deadlines, example, signatures, rules checklist).");
 }

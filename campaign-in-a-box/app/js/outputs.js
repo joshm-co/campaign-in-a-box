@@ -144,8 +144,17 @@
   O.planMarkdown = (st) => {
     const cfg = st.cfg, c = cfg.candidate, res = S.result(st), s = res.summary, g = S.groups(res.rows);
     const L = [];
-    L.push(`# ${c.full_name || "Your campaign"} — ${c.office}${c.district ? ", " + c.district : ""}`, "");
+    if (st.cfg.kind === "measure") { const MN = CIB.measure.names(st.cfg); L.push(`# ${MN.full} — ${MN.title}`, ""); }
+    else L.push(`# ${c.full_name || "Your campaign"} — ${c.office}${c.district ? ", " + c.district : ""}`, "");
     L.push(`Made with Campaign-in-a-Box on ${U.fmtDate(U.today(), "en", "long")}. A planning aid, not a prediction. ⚖️ = set by state or local law — confirm with your election office.`, "");
+    if (CIB.measure.needsSignatures(st.cfg)) {
+      const G = CIB.measure.signatures(st);
+      L.push("## Signatures", "");
+      if (G.needed) L.push(`- Valid signatures required: ${U.int(G.needed)}${G.rule && G.rule.spread ? `, ${G.rule.spread}` : ""} ⚖️`, `- Goal with a ${Math.round((G.cushion - 1) * 100)}% cushion for invalid or withdrawn signatures: ${U.int(G.goal)}`);
+      if (G.deadline.date) L.push(`- Due: ${U.fmtDate(G.deadline.date, "en", "long")} — ${G.deadline.why} ⚖️`);
+      if (G.perWeek) L.push(`- Pace: about ${U.int(G.perWeek)} a week, or ${U.int(G.hours)} volunteer hours at ${G.perHour} signatures an hour (a planning guess)`);
+      L.push("");
+    }
     L.push("## Win number", "");
     if (s) {
       L.push(`- **To win, aim for about ${U.int(s.winNumber)} votes.**`);
@@ -270,11 +279,12 @@ ${U.esc(ctx.cfg.web.mailing_address || ctx.cfg.disclaimer.address_line || "")}<b
   };
   const fill = (text, ctx, platform, lang) => {
     const cfg = U.clone(ctx.cfg);
+    const m = ctx.measure ? { ...ctx.measure, side_es: ctx.measure.side === "YES" ? "SÍ" : "NO", committee: cfg.measure.committee || "the campaign", what: cfg.measure.what || "" } : {};
     cfg.candidate = { ...cfg.candidate, ...ctx.cand };
     cfg.web = { ...cfg.web, base_url: ctx.base, donate_url: ctx.base + "/donate/", volunteer_url: ctx.base + "/volunteer/" };
     cfg.message_box = { ...cfg.message_box, q1: (cfg.message_box.q1 || []).filter(Boolean), q2: (cfg.message_box.q2 || []).filter((q) => q.text),
       q3_responses: (cfg.message_box.q3_responses || []).filter((q) => q.attack), issues: ctx.tr("en").issues };
-    const data = { cfg, t: ctx.tr(lang), date: Object.fromEntries(Object.entries(ctx.dates).map(([k, v]) => [k, U.fmtDate(v, lang, "long")])) };
+    const data = { cfg, m, t: ctx.tr(lang), date: Object.fromEntries(Object.entries(ctx.dates).map(([k, v]) => [k, U.fmtDate(v, lang, "long")])) };
     const missing = [];
     const out = text.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (all, key) => {
       if (TOKENS[platform][key] != null) return TOKENS[platform][key];
@@ -287,7 +297,7 @@ ${U.esc(ctx.cfg.web.mailing_address || ctx.cfg.disclaimer.address_line || "")}<b
   O.emails = (st, ctx) => {
     ctx = ctx || R.context(st);
     const C = root.CIB_CONTENT || {}, rows = [], messages = [];
-    Object.entries(C.emails || {}).forEach(([name, raw]) => {
+    Object.entries(ctx.measure ? MEASURE_EMAILS : C.emails || {}).forEach(([name, raw]) => {
       const { meta, body } = parseMessage(raw);
       const lang = name.endsWith("-es") ? "es" : meta.lang || "en";
       if (lang === "es" && st.cfg.language.secondary !== "es") return;
@@ -304,7 +314,7 @@ ${U.esc(ctx.cfg.web.mailing_address || ctx.cfg.disclaimer.address_line || "")}<b
       rows.push(row);
       messages.push({ ...row, preview, render });
     });
-    const order = { welcome: 0, volunteer: 1, donate: 2, gotv: 3 };
+    const order = { welcome: 0, petition: 1, volunteer: 2, donate: 3, gotv: 4 };
     const sortFn = (a, b) => (order[a.sequence] - order[b.sequence]) || String(a.step).localeCompare(String(b.step), "en", { numeric: true }) || a.lang.localeCompare(b.lang);
     rows.sort(sortFn); messages.sort(sortFn);
     return { rows, messages, csv: () => O.csv(rows, Object.keys(rows[0] || { file: 1 })) };
@@ -320,6 +330,184 @@ ${U.esc(ctx.cfg.web.mailing_address || ctx.cfg.disclaimer.address_line || "")}<b
     files.push({ name: "email/sequences.csv", data: E.csv() });
     files.push({ name: "email/README.txt", data: EMAIL_README });
     return files;
+  };
+  // Emails for a ballot-measure campaign. Same format as creative/email/messages/*.md.
+  const MEASURE_EMAILS = {
+    "welcome-1": `---
+sequence: welcome
+step: 1
+trigger: Joins the "updates" list (website signup, petition table, door-knock)
+anchor: signup
+offset_days: 0
+segment: New subscribers
+quadrants: Q1
+subject: Thanks for joining, {{first_name}}
+preheader: What {{m.short}} does, in one sentence.
+---
+Hi {{first_name}},
+
+Thanks for signing up. Here's {{m.short}} in one sentence:
+
+> {{t.core}}
+
+{{m.what}}
+
+We'll only write when it matters: when there's a way to help, and when it's time to vote.
+
+[[button: Read the reasons | {{cfg.web.base_url}}/issues/?utm_source=email&utm_medium=email&utm_campaign=welcome]]
+
+Thanks for being part of this,
+
+{{m.committee}}`,
+    "petition-1": `---
+sequence: petition
+step: 1
+trigger: Scheduled — signature gathering starts
+anchor: signup
+offset_days: 3
+segment: All subscribers
+quadrants: Q1
+subject: Two minutes to get {{m.short}} on the ballot
+preheader: Registered voters can sign. Here's where.
+---
+{{first_name}}, {{m.short}} only reaches the ballot if enough registered voters sign the petition by the deadline.
+
+- **Sign it yourself:** find a signing spot or a volunteer near you on our website.
+- **Ask two neighbors:** most people sign when a friend asks.
+- **Collect signatures:** we'll train you in 20 minutes and give you a packet.
+
+Only registered voters can sign, and every signature must be handwritten on an official petition page.
+
+[[button: Find where to sign | {{cfg.web.base_url}}/volunteer/?utm_source=email&utm_medium=email&utm_campaign=petition]]
+
+{{m.committee}}`,
+    "volunteer-1": `---
+sequence: volunteer
+step: 1
+trigger: Checks a volunteer box on the website
+anchor: signup
+offset_days: 0
+segment: New volunteers
+quadrants: Q1
+subject: You're in — here's your first shift
+preheader: One Saturday morning, a partner, and everything you need.
+---
+Thanks, {{first_name}}. Here's how volunteering for {{m.short}} works:
+
+- We pair you with a partner and a short list of addresses or a signing spot.
+- You get a one-page script with the main points. You don't need to know every detail.
+- A shift is about two hours.
+
+Reply to this email with the Saturdays that work for you.
+
+{{m.committee}}`,
+    "donate-1": `---
+sequence: donate
+step: 1
+trigger: Scheduled — after the welcome emails
+anchor: signup
+offset_days: 7
+segment: Subscribers who haven't given
+quadrants: Q1+Q2
+subject: What $25 does for {{m.short}}
+preheader: Petitions, door hangers and mail that reach your neighbors.
+---
+{{first_name}}, the other side of this question will spend money too. Small gifts are how we reach every neighbor.
+
+- **$25** prints about 100 door hangers
+- **$50** mails to about 70 households
+- **$100** pays for about 10 yard signs
+
+[[button: Give $25 | {{cfg.web.base_url}}/donate/?utm_source=email&utm_medium=email&utm_campaign=donate]]
+
+{{m.committee}}`,
+    "gotv-1": `---
+sequence: gotv
+step: 1
+trigger: Scheduled — ballots go out
+anchor: ballots_out
+offset_days: 0
+segment: Supporters (IDs from doors + subscribers who have not opted out)
+quadrants: Q1
+subject: Your ballot is on its way — vote {{m.side}} on {{m.short}}
+preheader: Here's how to vote and the dates to know.
+---
+{{first_name}}, ballots for the {{cfg.candidate.jurisdiction}} election go out **{{date.ballots_out}}**.
+
+- **Ballots mailed:** {{date.ballots_out}}
+- **Early voting begins:** {{date.early_vote_starts}}
+- **Election Day:** {{date.election_day}} (polls close at {{cfg.election.polls_close}})
+
+Measures are near the end of the ballot. Find **{{m.title}}** and mark **{{m.side}}**.
+
+[[button: Check my voting info | {{cfg.web.base_url}}/vote/?utm_source=email&utm_medium=email&utm_campaign=gotv]]
+
+{{m.committee}}`,
+    "gotv-2": `---
+sequence: gotv
+step: 2
+trigger: Scheduled — final days
+anchor: election_day
+offset_days: -3
+segment: Supporters who haven't voted (check the county's list of who has voted)
+quadrants: Q1
+subject: Three days left — {{m.side}} on {{m.short}}
+preheader: Drop off your ballot or vote in person.
+---
+{{first_name}}, if your ballot is still on the counter, this is the week.
+
+> {{t.core}}
+
+Measures are near the end of the ballot: find **{{m.title}}** and mark **{{m.side}}**. Check your election office's rules for when a mailed ballot must arrive — dropping it off is the safest choice now.
+
+[[button: Find a drop box | {{cfg.web.base_url}}/vote/?utm_source=email&utm_medium=email&utm_campaign=gotv]]
+
+{{m.committee}}`,
+    "welcome-1-es": `---
+sequence: welcome
+step: 1
+lang: es
+trigger: Se inscribe en la lista de noticias
+anchor: signup
+offset_days: 0
+segment: Nuevos suscriptores (español)
+quadrants: Q1
+subject: Gracias por inscribirse, {{first_name}}
+preheader: Lo que hace {{m.short}}, en una oración.
+---
+Hola, {{first_name}}:
+
+Gracias por inscribirse. Esto es {{m.short}} en una oración:
+
+> {{t.core}}
+
+Solo le escribiremos cuando importe: cuando haya una forma de ayudar y cuando sea hora de votar.
+
+[[button: Lea las razones | {{cfg.web.base_url}}/es/issues/?utm_source=email&utm_medium=email&utm_campaign=welcome]]
+
+{{m.committee}}`,
+    "gotv-1-es": `---
+sequence: gotv
+step: 1
+lang: es
+trigger: Programado — se envían las boletas
+anchor: ballots_out
+offset_days: 0
+segment: Simpatizantes (español)
+quadrants: Q1
+subject: Su boleta va en camino — vote {{m.side_es}} en {{m.short}}
+preheader: Cómo votar y las fechas importantes.
+---
+{{first_name}}, las boletas para la elección de {{cfg.candidate.jurisdiction}} se envían el **{{date.ballots_out}}**.
+
+- **Se envían las boletas:** {{date.ballots_out}}
+- **Día de las elecciones:** {{date.election_day}}
+
+Las propuestas están al final de la boleta. Busque **{{m.title}}** y marque **{{m.side_es}}**.
+
+[[button: Mi información para votar | {{cfg.web.base_url}}/es/vote/?utm_source=email&utm_medium=email&utm_campaign=gotv]]
+
+{{m.committee}}`
   };
   const EMAIL_README = `Campaign emails
 ================
@@ -363,6 +551,14 @@ how), and send a test to Gmail, Outlook and Apple Mail. ⚖️ Email disclaimer 
       ballots_out: "Se envían las boletas", early: "Comienza la votación anticipada", eday: "Día de las elecciones", polls_close: "Las casillas cierran a las",
       official: "Información oficial para votar", office: "Oficina electoral", placeholder: "Las fechas las fija la ley. Confírmelas con la oficina electoral.",
       ballot_line: "En su boleta, busque a", photo: "Foto de" }
+  };
+
+  // Website wording for ballot measures: no person to meet, a side to vote for.
+  const UI_M = {
+    en: { nav_issues: "Why {side}", nav_about: "What it does", meet: "What it does", priorities: "Why vote {side}", read_plan: "Read the reasons",
+      volunteer_lede: "Give one Saturday morning: collect signatures, knock doors or make calls. We train you, pair you with a partner, and hand you everything you need.",
+      donate_lede: "Small gifts pay for the petitions, door hangers, mailers and yard signs that reach your neighbors.", why: "Why vote {side}", photo: "Photo:" },
+    es: { nav_issues: "Por qué {side}", meet: "Lo que hace", priorities: "Por qué votar {side}", read_plan: "Lea las razones", photo: "Foto:" }
   };
 
   O.siteCss = (ctx) => {
@@ -449,8 +645,10 @@ legend { font-weight: 700; margin-bottom: .3rem; }
     const T = { en: { ...ctx.tr("en"), slogan: sl.primary }, es: { ...ctx.tr("es"), slogan: (cfg.language.es || {}).slogan || sl.primary } };
     const files = [];
     const forms = cfg.web.forms || {};
+    const MN = ctx.measure, sideOf = (lang) => (MN ? (lang === "es" ? (MN.side === "YES" ? "SÍ" : "NO") : MN.side) : "");
+    const UIx = (lang) => (MN ? Object.fromEntries(Object.entries({ ...UI[lang], ...UI_M[lang] }).map(([k, v]) => [k, String(v).replace("{side}", sideOf(lang))])) : UI[lang]);
     const page = (path, lang, title, body, alt = {}) => {
-      const depth = path.split("/").length - 1, up = "../".repeat(depth), u = UI[lang], tt = T[lang];
+      const depth = path.split("/").length - 1, up = "../".repeat(depth), u = UIx(lang), tt = T[lang];
       const pre = lang === "es" ? "es/" : "";
       const href = (p) => up + p;
       const cur = (p) => (path === p ? ' aria-current="page"' : "");
@@ -460,7 +658,7 @@ legend { font-weight: 700; margin-bottom: .3rem; }
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title ? U.esc(title) + " · " : ""}${U.esc(c.full_name)} for ${U.esc(c.office || "office")}</title>
+<title>${title ? U.esc(title) + " · " : ""}${MN ? U.esc(c.full_name) : `${U.esc(c.full_name)} for ${U.esc(c.office || "office")}`}</title>
 <meta name="description" content="${U.esc(tt.core)}">
 <meta property="og:title" content="${U.esc(c.full_name)} — ${U.esc(tt.office_line)}">
 <meta property="og:description" content="${U.esc(tt.core)}">
@@ -506,13 +704,14 @@ ${body(u, tt, href, pre)}
 `;
       files.push({ name: path, data: html });
     };
-    const photo = (href, lang) => st.photo ? `<div class="photo"><img src="${href("photo.jpg")}" alt="${UI[lang].photo} ${U.esc(c.full_name)}" width="800" height="1000"></div>`
-      : `<div class="photo" role="img" aria-label="${UI[lang].photo} ${U.esc(c.full_name)}">Candidate photo</div>`;
+    const alt = MN ? `${UIx("en").photo} ${U.esc(c.office)}` : `${UI.en.photo} ${U.esc(c.full_name)}`;
+    const photo = (href, lang) => st.photo ? `<div class="photo"><img src="${href("photo.jpg")}" alt="${MN ? `${UIx(lang).photo} ${U.esc(c.office)}` : `${UI[lang].photo} ${U.esc(c.full_name)}`}" width="800" height="1000"></div>`
+      : `<div class="photo" role="img" aria-label="${alt}">${MN ? "Photo" : "Candidate photo"}</div>`;
     const li = (arr) => arr.map((b) => `<li>${U.esc(b)}</li>`).join("");
     const home = (lang) => (u, tt, href, pre) => `<div class="hero">
   <div class="wrap split">
     <div>
-      <p class="kicker">${U.esc(c.jurisdiction || "")} ${U.esc(tt.office_line)}</p>
+      <p class="kicker">${MN ? "" : U.esc(c.jurisdiction || "") + " "}${U.esc(tt.office_line)}</p>
       <h1>${U.esc(tt.slogan)}</h1>
       <p class="core">${U.esc(tt.core)}</p>
       <div class="actions">
@@ -524,7 +723,7 @@ ${body(u, tt, href, pre)}
   </div>
 </div>
 <section><div class="wrap">
-  <p class="kicker">${u.meet} ${U.esc(c.first_name)}</p>
+  <p class="kicker">${u.meet}${MN ? "" : " " + U.esc(c.first_name)}</p>
   <h2>${U.esc(tt.bio_short)}</h2>
   <ul>${li(tt.bio_points)}</ul>
 </div></section>
@@ -557,7 +756,8 @@ ${body(u, tt, href, pre)}
   <p class="note">${u.placeholder}</p>
   <h2>${u.official}</h2>
   <p>${el.voter_info_url ? `<a href="${U.esc(el.voter_info_url)}">${U.esc(U.domain(el.voter_info_url))}</a><br>` : ""}${el.election_office ? `${u.office}: ${U.esc(el.election_office)}` : ""}${el.election_office_phone ? `, <a href="tel:${U.esc(el.election_office_phone.replace(/[^\d+]/g, ""))}">${U.esc(el.election_office_phone)}</a>` : ""}</p>
-  <p>${u.ballot_line} <strong>${U.esc(c.full_name)}</strong> — ${U.esc(tt.office_line)}.</p>
+  <p>${MN ? (lang === "es" ? `En su boleta, busque <strong>${U.esc(tt.office_line)}</strong> y vote <strong>${sideOf("es")}</strong>.` : `On your ballot, find <strong>${U.esc(tt.office_line)}</strong> and vote <strong>${MN.side}</strong>.`)
+    : `${u.ballot_line} <strong>${U.esc(c.full_name)}</strong> — ${U.esc(tt.office_line)}.`}</p>
 </div></section>`;
     const volunteer = (lang) => (u) => {
       let form;
@@ -593,9 +793,9 @@ ${body(u, tt, href, pre)}
     const donateHref = proc ? R.utmUrl(proc.replace(/\/+$/, ""), "", { source: "website", medium: "web", campaign: "donate" }).replace(/\/\?/, "?") : "";
     const hasEsFull = hasEs;
     page("index.html", "en", "", home("en"), { es: "es/index.html" });
-    page("about/index.html", "en", "About", (u, tt, href) => `<section><div class="wrap split">
+    page("about/index.html", "en", MN ? "What it does" : "About", (u, tt, href) => `<section><div class="wrap split">
   <div>
-    <h1>${u.meet} ${U.esc(c.first_name)}</h1>
+    <h1>${u.meet}${MN ? "" : " " + U.esc(c.first_name)}</h1>
     <p class="core">${U.esc(tt.bio_short)}</p>
     <ul>${li(tt.bio_points)}</ul>
     <h2>${u.why.replace("{first}", U.esc(c.first_name))}</h2>
@@ -604,7 +804,7 @@ ${body(u, tt, href, pre)}
   </div>
   ${photo(href, "en")}
 </div></section>`, { es: "es/index.html" });
-    page("issues/index.html", "en", "Priorities", issues("en"), { es: "es/issues/index.html" });
+    page("issues/index.html", "en", MN ? UIx("en").priorities : "Priorities", issues("en"), { es: "es/issues/index.html" });
     page("vote/index.html", "en", "Vote", vote("en"), { es: "es/vote/index.html" });
     page("volunteer/index.html", "en", "Volunteer", volunteer("en"), { es: "es/volunteer/index.html" });
     page("donate/index.html", "en", "Donate", (u) => `<section><div class="wrap">
@@ -675,7 +875,7 @@ Before you share the link
 
   /* ------------------------------------------------------------- backups */
   O.backupBlob = (st) => new Blob([JSON.stringify({ kind: "campaign-in-a-box-backup", savedAt: new Date().toISOString(), state: st }, null, 1)], { type: "application/json" });
-  O.backupName = (st) => `${U.slug(st.cfg.candidate.full_name || "campaign")}-${U.today()}.campaign.json`;
+  O.backupName = (st) => `${U.slug(st.cfg.kind === "measure" ? CIB.measure.names(st.cfg).full : st.cfg.candidate.full_name || "campaign")}-${U.today()}.campaign.json`;
   O.readBackup = async (file) => {
     const txt = await file.text();
     const j = JSON.parse(txt);

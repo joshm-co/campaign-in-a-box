@@ -19,17 +19,23 @@
     { key: "list", label: "New email signups", short: "Signups", fmt: "int" }
   ];
   RN.fmt = (m, v) => (m.fmt === "money" ? U.money(v) : U.int(v));
+  // Ballot-measure sponsors track signatures too, until the petition deadline.
+  RN.SIG = { key: "signatures", label: "Signatures collected", short: "Signatures", fmt: "int" };
+  RN.ALL = [RN.SIG, ...RN.METRICS];
+  RN.metrics = (st) => (CIB.measure && CIB.measure.needsSignatures(st.cfg) ? RN.ALL : RN.METRICS);
 
   // The campaign's weeks: from the start (door-knocking start by default) to Election Day.
   RN.window = (st) => {
     const ed = st.cfg.election.election_day;
     if (!ed) return null;
     const D = S.dates(st.cfg), f = st.strategy.field;
-    let start = (st.run && st.run.start) || D.persuasion_starts || U.addDays(ed, -7 * f.weeks);
+    const G = CIB.measure && CIB.measure.needsSignatures(st.cfg) ? CIB.measure.signatures(st) : null;
+    let start = (st.run && st.run.start) || (G && G.start) || D.persuasion_starts || U.addDays(ed, -7 * f.weeks);
     if (start > ed) start = U.addDays(ed, -7 * f.weeks);
     const days = Math.max(1, U.daysBetween(start, ed) + 1);
     const n = Math.max(1, Math.ceil(days / 7));
-    return { start, end: ed, n, weeks: Array.from({ length: n }, (_, i) => U.addDays(start, 7 * i)), moneyBy: D.ballots_out && D.ballots_out > start && D.ballots_out < ed ? D.ballots_out : ed };
+    const sigBy = G && G.deadline.date && G.deadline.date > start && G.deadline.date <= ed ? G.deadline.date : ed;
+    return { start, end: ed, n, weeks: Array.from({ length: n }, (_, i) => U.addDays(start, 7 * i)), moneyBy: D.ballots_out && D.ballots_out > start && D.ballots_out < ed ? D.ballots_out : ed, sigBy };
   };
 
   // Goals: each one explained, each one editable.
@@ -42,10 +48,12 @@
       conversations: { value: Math.round(fc.conversations), why: `About ${U.pct(st.strategy.field.contactRate)} of doors answer.` },
       ids: { value: win ? Math.max(needed || 0, Math.round(win * 0.1)) : 0, why: needed ? "At least the votes you still need. Each supporter gets a reminder to vote." : "One in ten of your win number, at least. Each supporter gets a reminder to vote." },
       dollars: { value: Math.round(b.likely || 0), why: "Your likely budget, raised by the time ballots go out (that's when the big bills land)." },
-      list: { value: win ? Math.round(win * 0.1) : 0, why: "One signup for every ten votes you need — a planning guess. Change it if you have a better one." }
+      list: { value: win ? Math.round(win * 0.1) : 0, why: "One signup for every ten votes you need — a planning guess. Change it if you have a better one." },
+      signatures: (() => { const G = CIB.measure && CIB.measure.needsSignatures(st.cfg) ? CIB.measure.signatures(st) : null;
+        return { value: G && G.goal ? G.goal : 0, why: G && G.goal ? `Valid signatures required plus a ${Math.round((G.cushion - 1) * 100)}% cushion, by the petition deadline.` : "Add your signature numbers on the Signatures screen." }; })()
     };
     const out = {};
-    RN.METRICS.forEach((m) => {
+    RN.ALL.forEach((m) => {
       const own = U.num(g[m.key]);
       out[m.key] = { ...auto[m.key], auto: auto[m.key].value, value: own != null && own > 0 ? own : auto[m.key].value, custom: own != null && own > 0 };
     });
@@ -55,8 +63,9 @@
   // How much of a goal should be done by the end of week i (0-based). Money is due earlier.
   RN.paceShare = (win, key, i) => {
     const end = U.addDays(win.weeks[i], 6);
-    if (key === "dollars") {
-      const span = Math.max(1, U.daysBetween(win.start, win.moneyBy) + 1);
+    if (key === "dollars" || key === "signatures") {
+      const by = key === "dollars" ? win.moneyBy : win.sigBy;
+      const span = Math.max(1, U.daysBetween(win.start, by) + 1);
       return Math.min(1, Math.max(0, (U.daysBetween(win.start, end) + 1) / span));
     }
     return Math.min(1, (i + 1) / win.n);
@@ -68,7 +77,7 @@
   RN.series = (st) => {
     const win = RN.window(st);
     if (!win) return null;
-    const rows = win.weeks.map((w) => ({ week: w, entered: false, ...Object.fromEntries(RN.METRICS.map((m) => [m.key, 0])) }));
+    const rows = win.weeks.map((w) => ({ week: w, entered: false, ...Object.fromEntries(RN.ALL.map((m) => [m.key, 0])) }));
     let before = 0;
     ((st.run && st.run.weeks) || []).forEach((e) => {
       if (!e.week) return;
@@ -76,10 +85,10 @@
       if (i < 0) { before++; return; }
       const row = rows[Math.min(i, rows.length - 1)];
       row.entered = true;
-      RN.METRICS.forEach((m) => { row[m.key] += U.num(e[m.key]) || 0; });
+      RN.ALL.forEach((m) => { row[m.key] += U.num(e[m.key]) || 0; });
     });
-    let run = Object.fromEntries(RN.METRICS.map((m) => [m.key, 0]));
-    rows.forEach((r) => { RN.METRICS.forEach((m) => { run[m.key] += r[m.key]; r["cum_" + m.key] = run[m.key]; }); });
+    let run = Object.fromEntries(RN.ALL.map((m) => [m.key, 0]));
+    rows.forEach((r) => { RN.ALL.forEach((m) => { run[m.key] += r[m.key]; r["cum_" + m.key] = run[m.key]; }); });
     const last = rows.reduce((a, r, i) => (r.entered ? i : a), -1);
     return { win, rows, last, before };
   };
@@ -101,7 +110,7 @@
     const { win, rows, last } = ser;
     const today = U.today();
     const nowIdx = Math.min(win.n - 1, Math.max(-1, RN.weekIndex(win, today)));
-    const metrics = RN.METRICS.map((m) => {
+    const metrics = RN.metrics(st).map((m) => {
       const goal = goals[m.key].value;
       const actual = last >= 0 ? rows[last]["cum_" + m.key] : 0;
       const target = last >= 0 ? goal * RN.paceShare(win, m.key, last) : 0;
@@ -127,10 +136,11 @@
   };
 
   // CSV in and out. Columns are matched loosely so a shared Google Sheet with its own headers works.
-  RN.CSV_COLS = ["week", "doors", "conversations", "supporters_found", "dollars", "email_signups", "note"];
+  RN.CSV_COLS = ["week", "doors", "conversations", "supporters_found", "dollars", "email_signups", "signatures", "note"];
   const KEY_FOR = (h) => {
     h = String(h || "").toLowerCase();
     if (/week|date|start/.test(h)) return "week";
+    if (/signature|petition/.test(h)) return "signatures";
     if (/door|knock/.test(h)) return "doors";
     if (/conv|talk|contact/.test(h)) return "conversations";
     if (/support|\bids?\b|identified/.test(h)) return "ids";
@@ -142,7 +152,7 @@
   RN.toCsv = (st) => {
     const rows = ((st.run && st.run.weeks) || []).slice().sort((a, b) => String(a.week).localeCompare(String(b.week)));
     const cell = (v) => (/[",\n]/.test(String(v == null ? "" : v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v == null ? "" : v));
-    return [RN.CSV_COLS.join(","), ...rows.map((r) => [r.week, r.doors, r.conversations, r.ids, r.dollars, r.list, r.note].map(cell).join(","))].join("\n") + "\n";
+    return [RN.CSV_COLS.join(","), ...rows.map((r) => [r.week, r.doors, r.conversations, r.ids, r.dollars, r.list, r.signatures, r.note].map(cell).join(","))].join("\n") + "\n";
   };
   const splitCsv = (text) => {
     const rows = []; let row = [], cell = "", q = false;
@@ -178,7 +188,7 @@
       const week = RN.parseDate(o.week);
       if (!week) { problems.push(`Row ${i + 2}: “${o.week || ""}” isn't a date (use 2026-09-07 or 9/7/2026).`); return; }
       const e = { week, note: (o.note || "").trim() };
-      RN.METRICS.forEach((m) => { const n = U.num(String(o[m.key] == null ? "" : o[m.key]).replace(/[$,\s]/g, "")); e[m.key] = n == null ? "" : n; });
+      RN.ALL.forEach((m) => { const n = U.num(String(o[m.key] == null ? "" : o[m.key]).replace(/[$,\s]/g, "")); e[m.key] = n == null ? "" : n; });
       weeks.push(e);
     });
     return { weeks, problems };

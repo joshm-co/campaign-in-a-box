@@ -44,6 +44,18 @@ This kit is not legal advice.
 | Reporting deadlines, in-kind rules | budget-guide.md, calendar-guide.md |
 | Personal use of campaign funds | budget-guide.md |
 
+## Ballot measures
+
+| ⚖️ Flag | Why it varies | Where it's handled |
+|---|---|---|
+| Who can propose a measure, and at what level | Not every state or city allows initiatives or referendums | `inputs/ballot-measures.md` |
+| Signatures: how many, spread across which districts, and the deadline | Set by state law and city or county size | App: Signatures screen (Utah built in) |
+| Who may circulate, paid circulators, packet rules | State law | App: Check the rules |
+| Signature removal (withdrawal) | Some states let signers withdraw after submission | App: cushion on the Signatures screen |
+| Ballot-measure committee registration and reports | State finance law | App: Check the rules |
+| Arguments for the official voter guide | Deadlines and word limits | App: calendar and Check the rules |
+| Vote needed to pass | Usually a simple majority; some states require more for some measures | App: win number note |
+
 ## Materials (Step 2)
 
 | Topic | Where it appears |
