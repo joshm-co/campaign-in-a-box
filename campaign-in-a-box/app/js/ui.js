@@ -1487,7 +1487,8 @@
   SCREENS.law = () => {
     const items = lawItems(), P = LW.progress(items), S = LW.state(st);
     const office = [st.cfg.place.town, st.cfg.place.county && st.cfg.place.county + " County"].filter(Boolean).join(", ");
-    const opts = [["", "Not asked"], ["ok", "Confirmed"], ["diff", "Different here"]];
+    // With a state answer: confirm it or say what's different. Without one: record what the office said.
+    const optsFor = (i) => (i.answer ? [["", "Not asked"], ["ok", "Confirmed"], ["diff", "Different here"]] : [["", "Not asked"], ["asked", "Got an answer"]]);
     return {
       title: "Check the rules", back: ["run", "Run"], cls: "mid",
       html: `<h1>Check the rules</h1><p class="lede">${P.done} of ${P.total} answered. Election rules change by state, county and city. Ask your election office (it's free) or an election lawyer, and mark each one.</p>
@@ -1503,8 +1504,9 @@
             ${i.answer ? `<div class="found"><p class="small" style="margin:0"><b>${esc(S.name)}${i.answer.local ? " (state rules — ask locally too)" : ""}:</b> ${esc(i.answer.text)}</p>
               <p class="tiny" style="margin:6px 0 0">${i.sources.map((s) => ext(s.url, s.title)).join(" · ")}</p>
               ${i.answer.dates ? `<button type="button" class="linkbtn small" style="margin-top:6px" data-act="law-dates">Use these dates on my calendar</button>` : ""}</div>` : ""}
-            <div class="seg3" role="radiogroup" aria-label="Status: ${esc(i.q)}">${opts.map(([v, l]) => `<label><input type="radio" name="law-${i.key}" value="${v}" ${i.status === v ? "checked" : ""} data-act="law-status" data-arg="${i.key}|${v}"><span>${l}</span></label>`).join("")}</div>
-            ${i.status === "diff" || i.note ? field({ bind: `run.law.${i.key}.note`, label: "What's different here", sm: true, rows: 2 }) : ""}
+            ${i.answer ? "" : `<p class="small muted" style="margin:10px 0 0">We don't have an answer for ${esc(S ? S.name : "your state")} yet — ask, then write down what they told you.</p>`}
+            <div class="seg3" role="radiogroup" aria-label="Status: ${esc(i.q)}">${optsFor(i).map(([v, l]) => `<label><input type="radio" name="law-${i.key}" value="${v}" ${i.status === v ? "checked" : ""} data-act="law-status" data-arg="${i.key}|${v}"><span>${l}</span></label>`).join("")}</div>
+            ${i.status === "diff" || i.status === "asked" || i.note ? field({ bind: `run.law.${i.key}.note`, label: i.answer ? "What's different here" : "What they told you", sm: true, rows: 2, hint: i.answer ? "" : "And who told you, and when — for example “City recorder, by phone, March 3”." }) : ""}
           </div>`).join("");
         }).join("")}`,
       actions: `<button type="button" class="btn" data-act="law-doc">${I.download()} Download for your election office or lawyer</button>`
@@ -1698,7 +1700,7 @@
     location.hash = "#/checklist";
     return false;
   };
-  const fileBase = () => U.slug(st.cfg.candidate.full_name || "campaign");
+  const fileBase = () => U.slug(name() || "campaign");
 
   const ACT = {
     "of-care": (i) => { i = Number(i); officeView.care = officeView.care === i ? -1 : i; officeView.level = ""; render(true); },
@@ -1752,7 +1754,7 @@
     "law-status": (arg) => {
       const [key, v] = arg.split("|"), it = LW.ITEMS.find((x) => x.key === key);
       st.run.law[key] = { ...(st.run.law[key] || {}), status: v };
-      if (it && it.check) st.checks[it.check] = v === "ok";
+      if (it && it.check) st.checks[it.check] = v === "ok" || v === "asked";
       save(true); render(true);
     },
     "law-dates": () => {

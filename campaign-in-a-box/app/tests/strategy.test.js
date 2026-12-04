@@ -305,3 +305,19 @@ for (const f of ["js/utahresults.js", "js/xlsx.js"]) vm.runInContext(fs.readFile
   assert.strictEqual(RN.metrics(cand).length, 5);
   console.log("Ballot measure checks passed (Utah rules, deadlines, example, signatures, rules checklist).");
 }
+
+// Rules checklist: questions without a state answer record what the office said.
+{
+  const LW = CIB.law, ex = CIB.state.example();
+  ex.cfg.place.state = "UT";
+  const by = (k) => LW.items(ex).find((i) => i.key === k);
+  assert.ok(by("qualify").answer && by("method").answer && by("ai").answer, "new Utah answers");
+  assert.ok(!by("photos").answer);
+  ex.run.law.photos = { status: "ok" };
+  assert.strictEqual(by("photos").status, "asked", "no answer: Confirmed becomes Got an answer");
+  ex.run.law.qualify = { status: "asked", note: "Recorder says 12 months" };
+  assert.strictEqual(by("qualify").status, "diff", "an answer with a note shows as Different here");
+  ex.cfg.place.state = "OR"; ex.checks.disclaimer = true;
+  assert.strictEqual(by("disclaimer").status, "asked", "confirmed on Before you print, no state answer");
+  console.log("Rules checklist answer options checked.");
+}
